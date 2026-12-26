@@ -129,3 +129,42 @@ fn paid_calls_are_limited() {
     let out = talk(&s, &["Ann", "refreshnpcs"]);
     assert!(out.contains("Limit reached"), "{out}");
 }
+
+#[test]
+fn another_ai_service_can_be_used() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let service = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/chat", service.local_addr().unwrap());
+    let seen = std::thread::spawn(move || {
+        let (mut stream, _) = service.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let (mut head, mut length) = (String::new(), 0);
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let lower = line.to_lowercase();
+            if let Some(n) = lower.strip_prefix("content-length:") {
+                length = n.trim().parse().unwrap();
+            }
+            head.push_str(&line);
+            if line.trim().is_empty() {
+                break;
+            }
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).unwrap();
+        stream
+            .write_all(b"HTTP/1.1 500 no\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+            .unwrap();
+        head + &String::from_utf8(body).unwrap()
+    });
+    let s = start(&[
+        ("HOLODECK_AI_URL", &url),
+        ("HOLODECK_AI_MODEL", "my-model"),
+        ("DEEPINFRA_API_KEY", "none"),
+    ]);
+    talk(&s, &["Ann", "refreshnpcs"]);
+    let seen = seen.join().unwrap();
+    assert!(seen.starts_with("POST /chat "), "{seen}");
+    assert!(seen.contains("my-model"), "{seen}");
+}

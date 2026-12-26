@@ -5,6 +5,7 @@
 ### Server
 - Listens on this machine only by default. `HOLODECK_HOST` with a `HOLODECK_TOKEN` of 16 characters or more opens it further; clients then send `AUTH <token>` first.
 - `refreshnpcs` is limited per minute (`HOLODECK_AI_CALLS_PER_MINUTE`, default 2).
+- `HOLODECK_AI_URL` and `HOLODECK_AI_MODEL` choose another service, also a local one.
 - Lines are limited in length and sessions in idle time.
 - A name already in use is refused. Long names are cut correctly.
 - Control characters are removed from input.

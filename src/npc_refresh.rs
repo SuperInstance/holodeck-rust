@@ -49,7 +49,7 @@ pub async fn refresh_npcs_async(
         let context = format!("Current readings: {}. Time: {}", gauge_summary, time_str);
 
         let body = serde_json::json!({
-            "model": "ByteDance/Seed-2.0-mini",
+            "model": setting("HOLODECK_AI_MODEL", "ByteDance/Seed-2.0-mini"),
             "messages": [
                 {"role": "system", "content": npc.system_prompt.clone()},
                 {"role": "user", "content": format!("An agent approaches. {}. Give a brief greeting (1-2 sentences) referencing current conditions.", context)}
@@ -59,7 +59,10 @@ pub async fn refresh_npcs_async(
         });
 
         match client
-            .post("https://api.deepinfra.com/v1/openai/chat/completions")
+            .post(setting(
+                "HOLODECK_AI_URL",
+                "https://api.deepinfra.com/v1/openai/chat/completions",
+            ))
             .header("Authorization", format!("Bearer {}", api_key))
             .json(&body)
             .timeout(std::time::Duration::from_secs(15))
@@ -87,6 +90,14 @@ pub async fn refresh_npcs_async(
     }
 
     (npcs, total_cost, failures)
+}
+
+/// What an environment variable says, or `default`.
+fn setting(name: &str, default: &str) -> String {
+    std::env::var(name)
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| default.to_string())
 }
 
 #[cfg(test)]

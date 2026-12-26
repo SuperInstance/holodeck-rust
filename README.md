@@ -28,6 +28,8 @@ The server listens on 127.0.0.1, this machine only. To listen elsewhere set `HOL
 
 `refreshnpcs` calls a paid AI service when `DEEPINFRA_API_KEY` is set. It is limited to 2 times a minute for all users together (`HOLODECK_AI_CALLS_PER_MINUTE`). One refresh is one request for each of the 7 NPCs.
 
+Any service that speaks the OpenAI chat format will do, also one on your own machine: set `HOLODECK_AI_URL` to its full address (for Ollama `http://127.0.0.1:11434/v1/chat/completions`), `HOLODECK_AI_MODEL` to its model, and `DEEPINFRA_API_KEY` to its key, or to any word if it needs none.
+
 A line may be 8 KiB long at most. An idle session ends after 30 minutes.
 
 ## Architecture
