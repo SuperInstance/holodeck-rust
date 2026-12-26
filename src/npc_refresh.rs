@@ -40,10 +40,7 @@ pub async fn refresh_npcs_async(
             .unwrap_or_else(|| "No sensor data.".to_string());
 
         let time_str = chrono::Utc::now().format("%H:%M UTC").to_string();
-        let context = format!(
-            "Current readings: {}. Fleet alert: GREEN. Time: {}",
-            gauge_summary, time_str
-        );
+        let context = format!("Current readings: {}. Time: {}", gauge_summary, time_str);
 
         let body = serde_json::json!({
             "model": "ByteDance/Seed-2.0-mini",
@@ -63,7 +60,7 @@ pub async fn refresh_npcs_async(
             .send()
             .await
         {
-            Ok(resp) => {
+            Ok(resp) if resp.status().is_success() => {
                 if let Ok(data) = resp.json::<serde_json::Value>().await {
                     if let Some(content) = data["choices"][0]["message"]["content"].as_str() {
                         npc.greeting = content.trim().to_string();
@@ -77,7 +74,7 @@ pub async fn refresh_npcs_async(
                     failures += 1;
                 }
             }
-            Err(_) => {
+            _ => {
                 failures += 1;
             }
         }

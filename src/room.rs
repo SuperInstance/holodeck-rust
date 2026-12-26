@@ -212,7 +212,7 @@ impl RoomGraph {
         if let Some(nav) = self.rooms.get_mut("navigation") {
             nav.add_gauge(Gauge::new("heading", "°", 360.0, 360.0));
             nav.add_gauge(Gauge::new("rudder", "°", 7.0, 9.0));
-            nav.add_gauge(Gauge::new("commanded", "°", 0.0, 0.0));
+            nav.add_gauge(Gauge::new("commanded", "°", 360.0, 360.0));
             nav.data_source = DataSource::Real;
         }
         if let Some(eng) = self.rooms.get_mut("engineering") {

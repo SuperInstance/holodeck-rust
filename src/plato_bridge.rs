@@ -259,7 +259,7 @@ impl PlatoBridge {
         self.event_count += 1;
 
         if self.tiles.len() >= self.max_tiles {
-            self.flush();
+            let _ = self.flush();
         }
 
         tile
@@ -290,22 +290,26 @@ impl PlatoBridge {
             .collect()
     }
 
-    pub fn flush(&mut self) {
-        if self.tiles.is_empty() {
-            return;
+    /// Write the buffered tiles to a new file. They are kept if that fails.
+    pub fn flush(&mut self) -> std::io::Result<usize> {
+        let count = self.tiles.len();
+        if count == 0 {
+            return Ok(0);
         }
-
-        let timestamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-
-        let filename = self.tile_dir.join(format!("tiles-{}.json", timestamp));
-        let json = serde_json::to_string_pretty(&self.tiles).unwrap_or_default();
-        fs::write(&filename, json).ok();
-
-        println!("💾 Flushed {} tiles to {:?}", self.tiles.len(), filename);
+        let filename = self
+            .tile_dir
+            .join(format!("tiles-{}.json", uuid::Uuid::new_v4()));
+        let json = serde_json::to_string_pretty(&self.tiles)?;
+        if let Err(e) = fs::write(&filename, json) {
+            eprintln!("Could not write tiles to {:?}: {}", filename, e);
+            // Do not grow without end while the disk refuses.
+            let extra = self.tiles.len().saturating_sub(self.max_tiles);
+            self.tiles.drain(..extra);
+            return Err(e);
+        }
+        println!("💾 Flushed {} tiles to {:?}", count, filename);
         self.tiles.clear();
+        Ok(count)
     }
 
     #[allow(dead_code)]

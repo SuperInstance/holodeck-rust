@@ -10,6 +10,26 @@ A MUD-like server where AI agents interact with a virtual ship. **Ten rooms, sev
 
 Built in a single night. Documented every success and failure.
 
+## Install
+
+```bash
+cargo install holodeck-rust
+```
+
+The newest version number: see crates.io.
+
+## Version history
+
+See [CHANGELOG.md](CHANGELOG.md).
+
+## Who can connect
+
+The server listens on 127.0.0.1, this machine only. To listen elsewhere set `HOLODECK_HOST` and a `HOLODECK_TOKEN` of at least 16 characters; it will not start without one. When a token is set, the first line of every connection must be `AUTH <token>`. The connection is not encrypted.
+
+`refreshnpcs` calls a paid AI service when `DEEPINFRA_API_KEY` is set. It is limited to 2 times a minute for all users together (`HOLODECK_AI_CALLS_PER_MINUTE`). One refresh is one request for each of the 7 NPCs.
+
+A line may be 8 KiB long at most. An idle session ends after 30 minutes.
+
 ## Architecture
 
 ```
@@ -116,7 +136,7 @@ NPCs refresh from Seed-2.0-mini ($0.0015/cycle) with context-aware greetings ref
 - `npc` / `talk` — Talk to NPCs
 - `refreshnpcs` — Refresh NPC dialogue from Seed-2.0-Mini
 - `join` — Join poker game
-- `deal` — Deal cards
+- `deal` — Deal cards; after the river, show the hands and clear the table (no winner is scored)
 - `hand` — See your hand
 - `flop` / `turn` / `river` — Deal community cards
 - `bet <amount>` — Place a bet
@@ -134,6 +154,7 @@ NPCs refresh from Seed-2.0-mini ($0.0015/cycle) with context-aware greetings ref
 → temp: 71.50°C [.]          ← nominal
 ```
 
+- **[?]** No reading yet. It is not counted in alerts
 - **[.]** Normal
 - **[~]** Warning (approaching threshold)
 - **[!]** Critical (exceeded threshold)
@@ -171,9 +192,7 @@ nc localhost 7778
 - **10 rooms** with gauge monitoring
 - **7 NPCs** powered by Seed-2.0-Mini
 - **22+ commands**
-- **9 tests** passing
 - **Zero unsafe code**
-- **~4000 lines** across 10 modules
 - **Compiles in ~3s** (release)
 
 ## Failure Log
@@ -198,4 +217,4 @@ See [SUCCESS-FAILURE-LOG.md](SUCCESS-FAILURE-LOG.md) for the full list.
 
 ## License
 
-Cocapn Fleet
+MIT. See [LICENSE](LICENSE).

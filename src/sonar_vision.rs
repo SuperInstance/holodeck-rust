@@ -134,11 +134,19 @@ impl UnderwaterRoom {
     pub fn to_holodeck_room(&self, id: &str, name: &str) -> Room {
         let mut room = Room::new(id, name, &self.generate_description());
         room.data_source = DataSource::Sim;
-        room.add_gauge(Gauge::new("depth", "m", 0.0, 100.0));
-        room.add_gauge(Gauge::new("temperature", "°C", -5.0, 40.0));
-        room.add_gauge(Gauge::new("visibility", "m", 0.0, 50.0));
-        room.add_gauge(Gauge::new("ambient_light", "%", 0.0, 1.0));
-        room.add_gauge(Gauge::new("bioluminescence", "", 0.0, 1.0));
+        // (name, unit, yellow, red, value); red below yellow means low is bad.
+        let flag = if self.bioluminescence { 1.0 } else { 0.0 };
+        for (name, unit, yellow, red, value) in [
+            ("depth", "m", 100.0, 200.0, self.depth),
+            ("temperature", "°C", 30.0, 40.0, self.temperature_c),
+            ("visibility", "m", 3.0, 1.0, self.visibility_m),
+            ("ambient_light", "", 2.0, 2.0, self.ambient_light),
+            ("bioluminescence", "", 2.0, 2.0, flag),
+        ] {
+            let mut gauge = Gauge::new(name, unit, yellow, red);
+            gauge.update(value);
+            room.add_gauge(gauge);
+        }
         room
     }
 }

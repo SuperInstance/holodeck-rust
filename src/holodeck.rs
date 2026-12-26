@@ -644,7 +644,14 @@ impl ActiveProgram {
             messages.push("💀 PROGRAM FAILED — score reached zero".into());
         } else if self.tick >= 50 {
             self.active = false;
-            messages.push(format!("✅ PROGRAM COMPLETE — score: {:.0}", self.score));
+            messages.push(if self.violations == 0 {
+                format!("✅ PROGRAM COMPLETE — score: {:.0}", self.score)
+            } else {
+                format!(
+                    "⏹ PROGRAM ENDED — score: {:.0}, {} critical readings. Objective not shown as met.",
+                    self.score, self.violations
+                )
+            });
         }
 
         if messages.is_empty() {
@@ -661,6 +668,9 @@ impl ActiveProgram {
     pub fn adjust(&mut self, gauge_name: &str, delta: f64) -> String {
         if !self.active {
             return "No program running.".into();
+        }
+        if !delta.is_finite() {
+            return "The change must be a finite number.".into();
         }
         match self.gauge_values.get_mut(gauge_name) {
             Some(val) => {

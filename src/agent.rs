@@ -244,8 +244,9 @@ impl Agent {
         let booted = rooms.rooms.values().filter(|r| r.booted).count();
         let alert = combat.fleet_alert_level();
         format!(
-            "Ship Status:\n  Rooms: {} ({} booted)\n  Fleet Alert: {}\n  Tick: {}\n  Scripts: {}\n  You: {} @ {} ({})",
-            room_count, booted, alert, combat.tick_count, combat.scripts.len(),
+            "Ship Status:\n  Rooms: {} ({} booted)\n  Fleet Alert: {} ({} gauges have no reading)\n  Tick: {}\n  Scripts: {}\n  You: {} @ {} ({})",
+            room_count, booted, alert,
+            rooms.rooms.values().flat_map(|r| r.gauges.values()).filter(|g| !g.has_reading()).count(), combat.tick_count, combat.scripts.len(),
             self.name, self.room_id, self.permission.name()
         )
     }
@@ -393,8 +394,8 @@ impl Agent {
             return "Usage: feedback <1-5> <comment>".to_string();
         }
         let rating: u8 = match parts[0].parse::<u8>() {
-            Ok(v) => v.min(5),
-            Err(_) => return "Rating must be 1-5.".to_string(),
+            Ok(v @ 1..=5) => v,
+            _ => return "Rating must be 1-5.".to_string(),
         };
         let comment = parts[1];
         manuals
@@ -405,6 +406,9 @@ impl Agent {
 
     fn cmd_add_script(&self, args: &str, combat: &mut CombatEngine) -> String {
         use crate::combat::{CombatScript, ScriptAction, ScriptCondition};
+        if combat.scripts.len() >= 100 {
+            return "Too many scripts.".to_string();
+        }
         let script = CombatScript {
             name: format!("script_{}", combat.scripts.len()),
             conditions: vec![ScriptCondition {

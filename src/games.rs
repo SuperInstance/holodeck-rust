@@ -37,33 +37,35 @@ pub struct PokerGame {
     pub bets: HashMap<String, u32>,
 }
 
+/// A full deck in random order (randomness from UUID v4).
+fn shuffled_deck() -> Vec<Card> {
+    let suits = ["hearts", "diamonds", "clubs", "spades"];
+    let ranks = [
+        "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A",
+    ];
+    let mut deck = Vec::new();
+    for suit in suits {
+        for rank in ranks {
+            deck.push(Card {
+                suit: suit.to_string(),
+                rank: rank.to_string(),
+            });
+        }
+    }
+    for i in (1..deck.len()).rev() {
+        let j = uuid::Uuid::new_v4().as_u128() % (i as u128 + 1);
+        deck.swap(i, j as usize);
+    }
+    deck
+}
+
 impl PokerGame {
     pub fn new() -> Self {
-        let mut deck = Vec::new();
-        let suits = ["hearts", "diamonds", "clubs", "spades"];
-        let ranks = [
-            "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A",
-        ];
-        for suit in suits {
-            for rank in ranks {
-                deck.push(Card {
-                    suit: suit.to_string(),
-                    rank: rank.to_string(),
-                });
-            }
-        }
-        // Shuffle using simple method
-        let n = deck.len();
-        for i in (1..n).rev() {
-            // Deterministic-ish shuffle based on position
-            let j = (i * 7 + 13) % (i + 1);
-            deck.swap(i, j);
-        }
         Self {
             pot: 0,
             community: Vec::new(),
             hands: HashMap::new(),
-            deck,
+            deck: shuffled_deck(),
             phase: "waiting".to_string(),
             dealer: "House".to_string(),
             current_bet: 0,
@@ -94,6 +96,9 @@ impl PokerGame {
     }
 
     pub fn deal(&mut self) -> String {
+        if self.phase == "river" {
+            return self.end_hand();
+        }
         if self.phase != "waiting" {
             return format!("Already dealt. Phase: {}", self.phase);
         }
@@ -101,6 +106,8 @@ impl PokerGame {
             return "Need at least 2 players to deal.".to_string();
         }
         // Deal 2 cards to each player
+        self.deck = shuffled_deck();
+        self.community.clear();
         for hand in self.hands.values_mut() {
             hand.clear();
             if let Some(c1) = self.deck.pop() {
@@ -115,6 +122,28 @@ impl PokerGame {
         format!(
             "Cards dealt! Players: {}. Check your hand with 'hand'. Bet, check, or fold.",
             players.join(", ")
+        )
+    }
+
+    /// Show every hand and clear the table. Hands are not scored, so the pot
+    /// stays for the next hand.
+    fn end_hand(&mut self) -> String {
+        let mut shown: Vec<String> = self
+            .hands
+            .iter()
+            .map(|(name, cards)| {
+                let cards: Vec<String> = cards.iter().map(|c| c.to_string()).collect();
+                format!("{}: {}", name, cards.join(" "))
+            })
+            .collect();
+        shown.sort();
+        self.hands.values_mut().for_each(Vec::clear);
+        self.community.clear();
+        self.phase = "waiting".to_string();
+        format!(
+            "Hands: {}. No winner is scored. Pot {} stays. Type 'deal' again.",
+            shown.join(" | "),
+            self.pot
         )
     }
 
@@ -177,11 +206,12 @@ impl PokerGame {
         if !self.hands.contains_key(name) {
             return "You're not at the table.".to_string();
         }
-        *self
-            .bets
-            .get_mut(name)
-            .expect("bet: player must exist after contains_key check") += amount;
-        self.pot += amount;
+        let Some(pot) = self.pot.checked_add(amount) else {
+            return "That bet is too large.".to_string();
+        };
+        let bet = self.bets.entry(name.to_string()).or_insert(0);
+        *bet = bet.saturating_add(amount);
+        self.pot = pot;
         self.current_bet = self.current_bet.max(amount);
         format!("{} bets {}. Pot: {}", name, amount, self.pot)
     }

@@ -150,7 +150,7 @@ impl DirectorState {
         match parts[0].to_uppercase().as_str() {
             "SPIKE" if parts.len() >= 3 => {
                 let name = parts[1].to_string();
-                let delta: f64 = parts[2].parse().ok()?;
+                let delta: f64 = parts[2].parse().ok().filter(|d: &f64| d.is_finite())?;
                 Some(ProgramEvent {
                     tick: current_tick + 1,
                     action: EventAction::GaugeSpike { name, delta },
@@ -159,7 +159,7 @@ impl DirectorState {
             "CASCADE" if parts.len() >= 3 => {
                 // CASCADE gauge1 gauge2 delta  or  CASCADE gauge1 gauge2 gauge3 delta
                 let delta_str = parts.last()?;
-                let delta: f64 = delta_str.parse().ok()?;
+                let delta: f64 = delta_str.parse().ok().filter(|d: &f64| d.is_finite())?;
                 let names: Vec<String> = parts[1..parts.len() - 1]
                     .iter()
                     .map(|s| s.to_string())

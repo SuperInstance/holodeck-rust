@@ -39,6 +39,9 @@ impl std::fmt::Display for Channel {
     }
 }
 
+/// Most notes on one wall and most mail in one box; the oldest goes first.
+const MAX_PER_BOX: usize = 100;
+
 pub struct CommsSystem {
     pub history: Vec<Message>,
     pub wall_notes: HashMap<String, Vec<WallNote>>, // room_id -> notes
@@ -100,6 +103,10 @@ impl CommsSystem {
             target_agent: Some(target.to_string()),
         };
         // Deliver to mailbox
+        let mail = self.mailboxes.entry(target.to_string()).or_default();
+        if mail.len() >= MAX_PER_BOX {
+            mail.remove(0);
+        }
         self.mailboxes
             .entry(target.to_string())
             .or_default()
@@ -147,6 +154,10 @@ impl CommsSystem {
     }
 
     pub fn write_note(&mut self, room_id: &str, author: &str, content: &str) {
+        let wall = self.wall_notes.entry(room_id.to_string()).or_default();
+        if wall.len() >= MAX_PER_BOX {
+            wall.remove(0);
+        }
         self.wall_notes
             .entry(room_id.to_string())
             .or_default()

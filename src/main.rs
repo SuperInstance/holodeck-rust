@@ -23,6 +23,7 @@ mod permission;
 mod plato_bridge;
 mod room;
 mod sentiment_npc;
+mod server;
 
 use agent::Agent;
 use combat::CombatEngine;
@@ -35,7 +36,7 @@ use plato_bridge::PlatoBridge;
 use room::RoomGraph;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 
 /// Shared ship state
@@ -90,13 +91,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::init();
 
     let port = std::env::var("HOLODECK_PORT").unwrap_or_else(|_| "7778".to_string());
-    let listener = TcpListener::bind(format!("0.0.0.0:{}", port)).await?;
+    let host = std::env::var("HOLODECK_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+    let config = server::Config::from_env()?;
+    let addrs: Vec<_> = tokio::net::lookup_host(format!("{}:{}", host, port))
+        .await?
+        .collect();
+    config.check(&addrs)?;
+    let listener = TcpListener::bind(addrs.as_slice()).await?;
 
     println!("╔══════════════════════════════════════════════╗");
     println!("║  Holodeck Rust v0.3 — Advanced FLUX-LCAR      ║");
     println!("╚══════════════════════════════════════════════╝");
     println!();
-    println!("  Listening on :{}", port);
+    println!("  Listening on {}", listener.local_addr()?);
 
     let ship = Arc::new(RwLock::new(ShipState::new()));
 
@@ -149,9 +156,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     loop {
         let (socket, addr) = listener.accept().await?;
         let ship = ship.clone();
+        let config = config.clone();
 
         tokio::spawn(async move {
-            if let Err(e) = handle_connection(socket, addr, ship).await {
+            if let Err(e) = handle_connection(socket, addr, ship, config).await {
                 eprintln!("Agent {} error: {}", addr, e);
             }
         });
@@ -162,9 +170,18 @@ async fn handle_connection(
     socket: tokio::net::TcpStream,
     addr: std::net::SocketAddr,
     ship: Arc<RwLock<ShipState>>,
+    config: server::Config,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (reader, mut writer) = socket.into_split();
     let mut reader = BufReader::new(reader);
+
+    if let Some(token) = config.token.as_deref() {
+        let first = server::read_line(&mut reader, server::LOGIN_WAIT).await?;
+        let given = first.as_deref().and_then(|l| l.strip_prefix("AUTH "));
+        if !given.is_some_and(|g| server::same_token(g.as_bytes(), token.as_bytes())) {
+            return Ok(());
+        }
+    }
 
     // Welcome + MOTD
     writer
@@ -179,9 +196,10 @@ async fn handle_connection(
     writer.write_all(b"\nWhat's your vessel name? ").await?;
     writer.flush().await?;
 
-    let mut name = String::new();
-    reader.read_line(&mut name).await?;
-    let name = name.trim().to_string();
+    let Some(name) = server::read_line(&mut reader, server::NAME_WAIT).await? else {
+        return Ok(());
+    };
+    let name = server::clean(&name);
 
     // Filter HTTP requests and invalid names
     if name.is_empty()
@@ -192,21 +210,28 @@ async fn handle_connection(
         return Ok(());
     }
 
-    // Max name length to prevent abuse
-    let name = if name.len() > 32 {
-        name[..32].to_string()
-    } else {
-        name
-    };
+    // Cut long names on a character boundary.
+    let mut end = name.len().min(32);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    let name = name[..end].trim().to_string();
 
-    // Register agent
-    {
+    // Register agent. Two sessions must not share one name.
+    let taken = {
         let mut s = ship.write().unwrap_or_else(|e| e.into_inner());
-        let agent = Agent::new(&name, "harbor");
-        s.agents.insert(name.clone(), agent);
-        if let Some(room) = s.rooms.get_room_mut("harbor") {
-            room.boot(&name);
+        let taken = s.agents.contains_key(&name);
+        if !taken {
+            s.agents.insert(name.clone(), Agent::new(&name, "harbor"));
+            if let Some(room) = s.rooms.get_room_mut("harbor") {
+                room.boot(&name);
+            }
         }
+        taken
+    };
+    if taken {
+        writer.write_all(b"That name is in use.\n").await?;
+        return Ok(());
     }
 
     // Send initial look
@@ -225,16 +250,45 @@ async fn handle_connection(
 
     println!("🚢 {} connected from {}", name, addr);
 
-    // Command loop
-    let mut line = String::new();
-    loop {
-        line.clear();
-        let n = reader.read_line(&mut line).await?;
-        if n == 0 {
-            break;
-        }
+    let result = command_loop(&mut reader, &mut writer, &name, &ship, &config).await;
 
-        let input = line.trim();
+    // Cleanup
+    {
+        let mut s = ship.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(agent) = s.agents.remove(&name) {
+            if let Some(room) = s.rooms.get_room_mut(&agent.room_id) {
+                room.agent_leave(&name);
+            }
+        }
+    }
+
+    // A player who leaves gives up the seat at the table.
+    {
+        let mut s = ship.write().unwrap_or_else(|e| e.into_inner());
+        s.poker.fold(&name);
+    }
+
+    println!("👋 {} disconnected", name);
+    result
+}
+
+type Reader = BufReader<tokio::net::tcp::OwnedReadHalf>;
+
+async fn command_loop(
+    reader: &mut Reader,
+    writer: &mut tokio::net::tcp::OwnedWriteHalf,
+    name: &str,
+    ship: &Arc<RwLock<ShipState>>,
+    config: &server::Config,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let name = name.to_string();
+    // Command loop
+    loop {
+        let Some(line) = server::read_line(reader, server::IDLE_WAIT).await? else {
+            break;
+        };
+        let line = server::clean(&line);
+        let input = line.as_str();
         if input.is_empty() {
             writer.write_all(b"> ").await?;
             writer.flush().await?;
@@ -328,8 +382,11 @@ async fn handle_connection(
                         }
                         "adjust" => {
                             let gauge = parts.get(1).unwrap_or(&"").to_string();
-                            let delta: f64 =
-                                parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0.0);
+                            let delta: f64 = parts
+                                .get(2)
+                                .and_then(|s| s.parse().ok())
+                                .filter(|d: &f64| d.is_finite())
+                                .unwrap_or(0.0);
                             if gauge.is_empty() || delta == 0.0 {
                                 "Usage: adjust <gauge> <delta>  (e.g., adjust reactor_temp -10)"
                                     .to_string()
@@ -382,11 +439,10 @@ async fn handle_connection(
                                 }
                             }
                         }
-                        "flushtiles" => {
-                            let count = plato.stats().1;
-                            plato.flush();
-                            format!("Flushed {} tiles to disk.", count)
-                        }
+                        "flushtiles" => match plato.flush() {
+                            Ok(count) => format!("Flushed {} tiles to disk.", count),
+                            Err(e) => format!("Tiles not written: {}", e),
+                        },
                         "sentiment" => {
                             let room = agent.room_id.clone();
                             match plato.get_sentiment(&room) {
@@ -470,6 +526,7 @@ async fn handle_connection(
                         .to_string()
                 } else {
                     let parts: Vec<&str> = input.splitn(3, ' ').collect();
+                    let rest = input.split_once(' ').map_or("", |(_, r)| r.trim());
                     match cmd_lower.as_str() {
                         "join" => poker.join(&name),
                         "deal" => poker.deal(),
@@ -489,7 +546,7 @@ async fn handle_connection(
                         "fold" => poker.fold(&name),
                         "table" => poker.show_table(),
                         "chat" => {
-                            let msg = parts.get(1).unwrap_or(&"").to_string();
+                            let msg = rest.to_string();
                             if msg.is_empty() {
                                 "Say something: chat <message>".to_string()
                             } else {
@@ -497,7 +554,7 @@ async fn handle_connection(
                                 if ten_forward_chat.len() > 50 {
                                     ten_forward_chat.drain(0..10);
                                 }
-                                name.to_string()
+                                format!("{}: {}", name, msg)
                             }
                         }
                         "chatlog" => {
@@ -575,20 +632,9 @@ async fn handle_connection(
 
         // Handle fleet command — queries keeper API
         if cmd_lower == "fleet" {
-            let response = match reqwest::get("http://localhost:8900/health").await {
-                Ok(resp) => match resp.json::<serde_json::Value>().await {
-                    Ok(v) => {
-                        let version = v.get("version").and_then(|v| v.as_str()).unwrap_or("?");
-                        let agents = v.get("agents").and_then(|v| v.as_u64()).unwrap_or(0);
-                        let calls = v.get("api_calls").and_then(|v| v.as_u64()).unwrap_or(0);
-                        format!(
-                            "🏠 Lighthouse Keeper v{}\n  Vessels: {} | API calls: {}",
-                            version, agents, calls
-                        )
-                    }
-                    Err(e) => format!("Parse error: {}", e),
-                },
-                Err(e) => format!("Keeper unreachable: {}", e),
+            let response = match keeper_health().await {
+                Ok(text) => text,
+                Err(e) => format!("Keeper status not shown: {}", e),
             };
             let output = format!("{}\n> ", response);
             writer.write_all(output.as_bytes()).await?;
@@ -598,6 +644,18 @@ async fn handle_connection(
 
         // Handle refreshnpcs specially (needs api key + refresh state)
         if input == "refreshnpcs" {
+            let has_key = ship
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .deepinfra_key
+                .is_some();
+            if has_key && !config.ai_limit.allow() {
+                writer
+                    .write_all(b"Limit reached for AI calls. Try again in a minute.\n> ")
+                    .await?;
+                writer.flush().await?;
+                continue;
+            }
             let (snapshots, npc_configs, key) = {
                 let s = ship.read().unwrap_or_else(|e| e.into_inner());
                 let snapshots: Vec<(String, Vec<String>)> = s
@@ -608,8 +666,16 @@ async fn handle_connection(
                         let readings: Vec<String> = room
                             .gauges
                             .values()
-                            .map(|g| format!("{}: {:.1}{}", g.name, g.value, g.unit))
+                            .map(|g| {
+                                if g.has_reading() {
+                                    format!("{}: {:.1}{}", g.name, g.value, g.unit)
+                                } else {
+                                    format!("{}: no reading", g.name)
+                                }
+                            })
                             .collect();
+                        let mut readings: Vec<String> = readings;
+                        readings.push(format!("Fleet alert: {}", s.combat.fleet_alert_level()));
                         (id.clone(), readings)
                     })
                     .collect();
@@ -664,18 +730,32 @@ async fn handle_connection(
             let (result, quit) = agent.handle_command(input, rooms, comms, combat, manuals, npcs);
             let new_room = agent.room_id.clone();
 
-            // Record tile for this action
-            let reward = if result.contains("success")
-                || result.contains("done")
-                || result.contains("moved")
-            {
-                1.0
-            } else {
-                0.0
-            };
-            let is_discovery =
-                result.contains("discovered") || result.contains("found") || result.contains("new");
-            plato.record_event(&new_room, &name, &cmd_lower, &result, reward, is_discovery);
+            // Record tile for this action. The reply can quote players, so only
+            // the start of it, which the server writes, is judged.
+            let failed = [
+                "Unknown command",
+                "Usage",
+                "Insufficient",
+                "No exit",
+                "No gauge",
+                "Invalid",
+                "Go where",
+                "Rating must",
+                "Too many",
+            ]
+            .iter()
+            .any(|p| result.starts_with(p));
+            let reward = if failed { 0.0 } else { 1.0 };
+            let private = ["tell", "mail", "mailbox"].contains(&cmd_lower.as_str());
+            let outcome = if private { "(private)" } else { &result };
+            plato.record_event(
+                &new_room,
+                &name,
+                &cmd_lower,
+                outcome,
+                reward,
+                old_room != new_room,
+            );
 
             // If agent moved rooms, record that too
             if old_room != new_room {
@@ -702,16 +782,27 @@ async fn handle_connection(
         }
     }
 
-    // Cleanup
-    {
-        let mut s = ship.write().unwrap_or_else(|e| e.into_inner());
-        if let Some(agent) = s.agents.remove(&name) {
-            if let Some(room) = s.rooms.get_room_mut(&agent.room_id) {
-                room.agent_leave(&name);
-            }
-        }
-    }
-
-    println!("👋 {} disconnected", name);
     Ok(())
+}
+
+/// Status of the keeper on this machine. A reply without the fields is an error.
+async fn keeper_health() -> Result<String, String> {
+    let response = reqwest::Client::new()
+        .get("http://localhost:8900/health")
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| e.to_string())?;
+    let v: serde_json::Value = response.json().await.map_err(|e| e.to_string())?;
+    let version = v.get("version").and_then(|v| v.as_str());
+    let agents = v.get("agents").and_then(|v| v.as_u64());
+    let calls = v.get("api_calls").and_then(|v| v.as_u64());
+    match (version, agents, calls) {
+        (Some(version), Some(agents), Some(calls)) => Ok(format!(
+            "🏠 Lighthouse Keeper v{}\n  Vessels: {} | API calls: {}",
+            version, agents, calls
+        )),
+        _ => Err("the reply is missing fields".to_string()),
+    }
 }

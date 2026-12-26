@@ -8,12 +8,16 @@ use crate::combat::{CombatEngine, CombatScript, ScriptAction, ScriptCondition};
 use crate::gauge::Gauge;
 use std::collections::HashMap;
 
+const STALE_TICKS: u64 = 100;
+
 #[derive(Debug, Clone)]
 pub struct ScriptEvolver {
     pub generation: u32,
     pub mutations: u32,
     pub cullings: u32,
     pub max_scripts: usize,
+    /// Combat tick at which each evolver script was born or last fired.
+    last_active: HashMap<String, u64>,
 }
 
 impl ScriptEvolver {
@@ -23,6 +27,7 @@ impl ScriptEvolver {
             mutations: 0,
             cullings: 0,
             max_scripts: 20,
+            last_active: HashMap::new(),
         }
     }
 
@@ -132,16 +137,34 @@ impl ScriptEvolver {
         let mut mutations = Vec::new();
 
         // 1. Cull scripts that haven't fired in 100 ticks
-        let _tick_threshold = engine.tick_count.saturating_sub(100);
+        // Cull evolver scripts that have not fired for STALE_TICKS ticks.
+        let now = engine.tick_count;
+        for script in engine.scripts.iter().filter(|s| s.author == "evolver") {
+            let fired = engine
+                .history
+                .iter()
+                .rev()
+                .find(|t| t.scripts_fired.contains(&script.name))
+                .map(|t| t.tick_number);
+            let seen = self.last_active.entry(script.name.clone()).or_insert(now);
+            *seen = (*seen).max(fired.unwrap_or(0));
+        }
         let before = engine.scripts.len();
+        let last_active = &mut self.last_active;
         engine.scripts.retain(|s| {
-            // Keep system scripts (gen 1) and recently useful ones
-            s.generation == 1 || s.priority > 0
+            let stale = s.author == "evolver"
+                && last_active
+                    .get(&s.name)
+                    .is_some_and(|&seen| now.saturating_sub(seen) > STALE_TICKS);
+            if stale {
+                last_active.remove(&s.name);
+            }
+            !stale
         });
         let culled = before - engine.scripts.len();
         if culled > 0 {
             self.cullings += culled as u32;
-            mutations.push(format!("Culled {} dead scripts", culled));
+            mutations.push(format!("Culled {} stale scripts", culled));
         }
 
         // 2. For scripts that fired recently, try to improve them
@@ -220,7 +243,11 @@ impl ScriptEvolver {
                                 name: script_name.clone(),
                                 conditions: vec![ScriptCondition {
                                     gauge_name: gauge_name.clone(),
-                                    operator: "trend>".into(),
+                                    operator: if gauge.trend() > 0.0 {
+                                        "trend>".into()
+                                    } else {
+                                        "trend<".into()
+                                    },
                                     value: threshold,
                                 }],
                                 actions: vec![ScriptAction {
@@ -306,6 +333,23 @@ mod tests {
 
         let _mutations = evolver.evolve(&mut engine, &room_gauges);
         assert!(evolver.generation > 0);
+    }
+
+    #[test]
+    fn stale_evolver_scripts_are_culled() {
+        let mut engine = CombatEngine::new();
+        ScriptEvolver::seed_defaults(&mut engine);
+        let mut script = engine.scripts[0].clone();
+        script.name = "old-watch".into();
+        script.author = "evolver".into();
+        engine.add_script(script);
+        let mut evolver = ScriptEvolver::new();
+        evolver.evolve(&mut engine, &HashMap::new());
+        assert_eq!(engine.scripts.len(), 6);
+        engine.tick_count += STALE_TICKS + 1;
+        evolver.evolve(&mut engine, &HashMap::new());
+        assert_eq!(engine.scripts.len(), 5);
+        assert_eq!(evolver.cullings, 1);
     }
 
     #[test]

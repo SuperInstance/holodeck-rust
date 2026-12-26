@@ -19,7 +19,7 @@ pub struct CombatScript {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScriptCondition {
     pub gauge_name: String,
-    pub operator: String, // ">", "<", "==", "jitter>", "trend>"
+    pub operator: String, // ">", "<", "==", "jitter>", "trend>", "trend<"
     pub value: f64,
 }
 
@@ -95,7 +95,7 @@ impl CombatEngine {
 
         // Check each gauge for threshold breaches
         let mut max_alert = AlertLevel::Green;
-        for gauge in gauges.values() {
+        for gauge in gauges.values().filter(|g| g.has_reading()) {
             let alert = match gauge.status() {
                 GaugeStatus::Red => {
                     tick.alerts.push(Alert {
@@ -152,8 +152,8 @@ impl CombatEngine {
     fn evaluate_script(&self, script: &CombatScript, gauges: &HashMap<String, Gauge>) -> bool {
         for cond in &script.conditions {
             let gauge = match gauges.get(&cond.gauge_name) {
-                Some(g) => g,
-                None => return false,
+                Some(g) if g.has_reading() => g,
+                _ => return false,
             };
             let val = match cond.operator.as_str() {
                 ">" => gauge.value > cond.value,
@@ -161,6 +161,7 @@ impl CombatEngine {
                 "==" => (gauge.value - cond.value).abs() < 0.01,
                 "jitter>" => gauge.jitter() > cond.value,
                 "trend>" => gauge.trend() > cond.value,
+                "trend<" => gauge.trend() < cond.value,
                 _ => false,
             };
             if !val {
