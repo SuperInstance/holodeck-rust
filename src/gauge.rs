@@ -70,7 +70,8 @@ impl Gauge {
         if recent.len() < 2 {
             return 0.0;
         }
-        (recent.first().copied().unwrap_or(0.0) - recent.last().copied().unwrap_or(0.0)) / recent.len() as f64
+        (recent.first().copied().unwrap_or(0.0) - recent.last().copied().unwrap_or(0.0))
+            / recent.len() as f64
     }
 
     pub fn display(&self) -> String {
@@ -79,12 +80,26 @@ impl Gauge {
             GaugeStatus::Yellow => '~',
             GaugeStatus::Red => '!',
         };
-        let jitter_indicator = if self.jitter() > self.value * 0.1 { "⚡" } else { " " };
-        let trend_indicator = if self.trend() > 0.01 { "↑" } else if self.trend() < -0.01 { "↓" } else { "→" };
+        let jitter_indicator = if self.jitter() > self.value * 0.1 {
+            "⚡"
+        } else {
+            " "
+        };
+        let trend_indicator = if self.trend() > 0.01 {
+            "↑"
+        } else if self.trend() < -0.01 {
+            "↓"
+        } else {
+            "→"
+        };
         format!(
             "  {} {}: {:.2}{} [{}] {}{}",
-            trend_indicator, self.name, self.value, self.unit,
-            status_char, jitter_indicator,
+            trend_indicator,
+            self.name,
+            self.value,
+            self.unit,
+            status_char,
+            jitter_indicator,
             match self.status() {
                 GaugeStatus::Green => "",
                 GaugeStatus::Yellow => " WARNING",

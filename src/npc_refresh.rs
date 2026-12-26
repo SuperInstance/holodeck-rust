@@ -33,7 +33,8 @@ pub async fn refresh_npcs_async(
     let mut failures = 0;
 
     for npc in npcs.iter_mut() {
-        let gauge_summary = gauge_snapshots.iter()
+        let gauge_summary = gauge_snapshots
+            .iter()
             .find(|(rid, _)| rid == &npc.room_id)
             .map(|(_, readings)| readings.join(", "))
             .unwrap_or_else(|| "No sensor data.".to_string());

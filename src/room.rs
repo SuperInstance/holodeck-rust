@@ -21,9 +21,9 @@ pub struct Room {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum DataSource {
-    Real,    // Live hardware sensors
-    Sim,     // Simulation (Isaac Sim, Gazebo)
-    Mixed,   // Some real, some sim
+    Real,  // Live hardware sensors
+    Sim,   // Simulation (Isaac Sim, Gazebo)
+    Mixed, // Some real, some sim
 }
 
 impl Room {
@@ -62,7 +62,11 @@ impl Room {
     pub fn boot(&mut self, agent_name: &str) -> String {
         self.booted = true;
         self.agent_enter(agent_name);
-        format!("Room '{}' booted. {} agent(s) present.", self.name, self.agents.len())
+        format!(
+            "Room '{}' booted. {} agent(s) present.",
+            self.name,
+            self.agents.len()
+        )
     }
 
     #[allow(dead_code)]
@@ -118,7 +122,8 @@ impl RoomGraph {
     }
 
     pub fn create_room(&mut self, id: &str, name: &str, description: &str) {
-        self.rooms.insert(id.to_string(), Room::new(id, name, description));
+        self.rooms
+            .insert(id.to_string(), Room::new(id, name, description));
     }
 
     pub fn connect(&mut self, from: &str, direction: &str, to: &str) {
@@ -141,14 +146,46 @@ impl RoomGraph {
 
     /// Build the standard Cocapn ship layout
     pub fn build_default_ship(&mut self) {
-        self.create_room("harbor", "Harbor", "Where vessels arrive and depart. The dockmaster watches all.");
-        self.create_room("bridge", "Bridge", "Command center. Fleet coordination and ship-wide alerts.");
-        self.create_room("navigation", "Navigation", "Compass, heading, rudder, depth. The course is truth.");
-        self.create_room("engineering", "Engineering", "Engines, power, thermal management. Keep the lights on.");
-        self.create_room("workshop", "Workshop", "Building, testing, iterating. Soldering iron still warm.");
-        self.create_room("ready-room", "Ready Room", "Deep thinking and strategy. Model hot-swap station.");
-        self.create_room("sensors", "Sensor Bay", "Serial bridge to ESP32 hardware. Raw data flows here.");
-        self.create_room("guardian", "Guardian Station", "Fleet health monitoring. The watchdog never sleeps.");
+        self.create_room(
+            "harbor",
+            "Harbor",
+            "Where vessels arrive and depart. The dockmaster watches all.",
+        );
+        self.create_room(
+            "bridge",
+            "Bridge",
+            "Command center. Fleet coordination and ship-wide alerts.",
+        );
+        self.create_room(
+            "navigation",
+            "Navigation",
+            "Compass, heading, rudder, depth. The course is truth.",
+        );
+        self.create_room(
+            "engineering",
+            "Engineering",
+            "Engines, power, thermal management. Keep the lights on.",
+        );
+        self.create_room(
+            "workshop",
+            "Workshop",
+            "Building, testing, iterating. Soldering iron still warm.",
+        );
+        self.create_room(
+            "ready-room",
+            "Ready Room",
+            "Deep thinking and strategy. Model hot-swap station.",
+        );
+        self.create_room(
+            "sensors",
+            "Sensor Bay",
+            "Serial bridge to ESP32 hardware. Raw data flows here.",
+        );
+        self.create_room(
+            "guardian",
+            "Guardian Station",
+            "Fleet health monitoring. The watchdog never sleeps.",
+        );
         self.create_room("ten-forward", "Ten Forward", "The social hub. Off-duty agents gather here — poker games, roundtable debates, war stories. No rank, no alerts, just good conversation and cheap synthetics.");
         self.create_room("holodeck", "Holodeck", "Program running. The room is whatever you need it to be. Training simulations, stress tests, or a quiet beach.");
 

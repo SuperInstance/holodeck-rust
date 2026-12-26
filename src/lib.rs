@@ -8,16 +8,16 @@
 //! - Permission levels (Greenhorn → Architect)
 
 pub mod agent;
-pub mod sonar_vision;
-pub mod room;
-pub mod gauge;
 pub mod combat;
 pub mod comms;
+pub mod director;
+pub mod evolution;
+pub mod games;
+pub mod gauge;
+pub mod holodeck;
 pub mod manual;
-pub mod permission;
 pub mod npc;
 pub mod npc_refresh;
-pub mod games;
-pub mod holodeck;
-pub mod evolution;
-pub mod director;
+pub mod permission;
+pub mod room;
+pub mod sonar_vision;

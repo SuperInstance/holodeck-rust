@@ -1,5 +1,5 @@
 //! Sentiment-aware NPC behavior.
-//! 
+//!
 //! NPCs read the room's emotional state and adjust their behavior:
 //! - Frustrated room → NPCs offer help, suggest safe actions
 //! - Discovery mode → NPCs encourage exploration, share hints
@@ -12,10 +12,10 @@ use crate::plato_bridge::{PlatoBridge, RoomSentiment};
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
 pub struct SentimentPersona {
-    pub mood_prefix: String,      // Added to NPC dialogue
-    pub action_bias: String,      // What the NPC suggests
-    pub urgency: f64,             // How urgent the NPC speaks (0-1)
-    pub hint_level: f64,          // How much info the NPC reveals (0-1)
+    pub mood_prefix: String, // Added to NPC dialogue
+    pub action_bias: String, // What the NPC suggests
+    pub urgency: f64,        // How urgent the NPC speaks (0-1)
+    pub hint_level: f64,     // How much info the NPC reveals (0-1)
 }
 
 #[allow(dead_code)]
@@ -67,7 +67,10 @@ impl SentimentPersona {
             _ => "Be yourself. Respond naturally.",
         };
 
-        format!("{}\n\nSentiment context: {}", base_prompt, sentiment_instruction)
+        format!(
+            "{}\n\nSentiment context: {}",
+            base_prompt, sentiment_instruction
+        )
     }
 
     /// Get a contextual NPC reaction to the room state.
@@ -123,7 +126,7 @@ pub fn build_sentiment_aware_request(
 ) -> serde_json::Value {
     // Get room sentiment
     let sentiment = bridge.get_sentiment(&npc.room_id);
-    
+
     let (adjusted_prompt, mood_context) = match sentiment {
         Some(sent) => {
             let persona = SentimentPersona::from_sentiment(sent);

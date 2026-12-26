@@ -103,7 +103,10 @@ impl CombatEngine {
                         room_id: room_id.to_string(),
                         gauge_name: gauge.name.clone(),
                         value: gauge.value,
-                        message: format!("{} CRITICAL: {} = {:.2}{}", room_id, gauge.name, gauge.value, gauge.unit),
+                        message: format!(
+                            "{} CRITICAL: {} = {:.2}{}",
+                            room_id, gauge.name, gauge.value, gauge.unit
+                        ),
                     });
                     AlertLevel::Red
                 }
@@ -113,7 +116,10 @@ impl CombatEngine {
                         room_id: room_id.to_string(),
                         gauge_name: gauge.name.clone(),
                         value: gauge.value,
-                        message: format!("{} WARNING: {} = {:.2}{}", room_id, gauge.name, gauge.value, gauge.unit),
+                        message: format!(
+                            "{} WARNING: {} = {:.2}{}",
+                            room_id, gauge.name, gauge.value, gauge.unit
+                        ),
                     });
                     AlertLevel::Yellow
                 }
@@ -173,7 +179,11 @@ impl CombatEngine {
 
     /// Fleet-wide alert level
     pub fn fleet_alert_level(&self) -> AlertLevel {
-        self.active_alerts.values().copied().max().unwrap_or(AlertLevel::Green)
+        self.active_alerts
+            .values()
+            .copied()
+            .max()
+            .unwrap_or(AlertLevel::Green)
     }
 }
 

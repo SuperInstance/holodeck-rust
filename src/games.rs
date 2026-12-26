@@ -8,8 +8,8 @@ use std::collections::HashMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Card {
-    pub suit: String,  // hearts, diamonds, clubs, spades
-    pub rank: String,  // 2-10, J, Q, K, A
+    pub suit: String, // hearts, diamonds, clubs, spades
+    pub rank: String, // 2-10, J, Q, K, A
 }
 
 impl std::fmt::Display for Card {
@@ -29,9 +29,9 @@ impl std::fmt::Display for Card {
 pub struct PokerGame {
     pub pot: u32,
     pub community: Vec<Card>,
-    pub hands: HashMap<String, Vec<Card>>,  // player -> hand
+    pub hands: HashMap<String, Vec<Card>>, // player -> hand
     pub deck: Vec<Card>,
-    pub phase: String,  // waiting, preflop, flop, turn, river, showdown
+    pub phase: String, // waiting, preflop, flop, turn, river, showdown
     pub dealer: String,
     pub current_bet: u32,
     pub bets: HashMap<String, u32>,
@@ -41,10 +41,15 @@ impl PokerGame {
     pub fn new() -> Self {
         let mut deck = Vec::new();
         let suits = ["hearts", "diamonds", "clubs", "spades"];
-        let ranks = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
+        let ranks = [
+            "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A",
+        ];
         for suit in suits {
             for rank in ranks {
-                deck.push(Card { suit: suit.to_string(), rank: rank.to_string() });
+                deck.push(Card {
+                    suit: suit.to_string(),
+                    rank: rank.to_string(),
+                });
             }
         }
         // Shuffle using simple method
@@ -68,7 +73,10 @@ impl PokerGame {
 
     pub fn join(&mut self, name: &str) -> String {
         if self.phase != "waiting" {
-            return format!("Game already in progress ({}). Wait for next hand.", self.phase);
+            return format!(
+                "Game already in progress ({}). Wait for next hand.",
+                self.phase
+            );
         }
         if self.hands.contains_key(name) {
             return format!("{}, you're already at the table.", name);
@@ -78,7 +86,11 @@ impl PokerGame {
         }
         self.hands.insert(name.to_string(), Vec::new());
         self.bets.insert(name.to_string(), 0);
-        format!("{} takes a seat. {}/6 players. Type 'deal' when ready.", name, self.hands.len())
+        format!(
+            "{} takes a seat. {}/6 players. Type 'deal' when ready.",
+            name,
+            self.hands.len()
+        )
     }
 
     pub fn deal(&mut self) -> String {
@@ -91,12 +103,19 @@ impl PokerGame {
         // Deal 2 cards to each player
         for hand in self.hands.values_mut() {
             hand.clear();
-            if let Some(c1) = self.deck.pop() { hand.push(c1); }
-            if let Some(c2) = self.deck.pop() { hand.push(c2); }
+            if let Some(c1) = self.deck.pop() {
+                hand.push(c1);
+            }
+            if let Some(c2) = self.deck.pop() {
+                hand.push(c2);
+            }
         }
         self.phase = "preflop".to_string();
         let players: Vec<String> = self.hands.keys().cloned().collect();
-        format!("Cards dealt! Players: {}. Check your hand with 'hand'. Bet, check, or fold.", players.join(", "))
+        format!(
+            "Cards dealt! Players: {}. Check your hand with 'hand'. Bet, check, or fold.",
+            players.join(", ")
+        )
     }
 
     pub fn show_hand(&self, name: &str) -> String {
@@ -119,7 +138,9 @@ impl PokerGame {
         }
         self.deck.pop(); // burn
         for _ in 0..3 {
-            if let Some(c) = self.deck.pop() { self.community.push(c); }
+            if let Some(c) = self.deck.pop() {
+                self.community.push(c);
+            }
         }
         self.phase = "flop".to_string();
         let display: Vec<String> = self.community.iter().map(|c| c.to_string()).collect();
@@ -131,7 +152,9 @@ impl PokerGame {
             return format!("Not time for turn. Phase: {}", self.phase);
         }
         self.deck.pop(); // burn
-        if let Some(c) = self.deck.pop() { self.community.push(c); }
+        if let Some(c) = self.deck.pop() {
+            self.community.push(c);
+        }
         self.phase = "turn".to_string();
         let display: Vec<String> = self.community.iter().map(|c| c.to_string()).collect();
         format!("Turn: {}  [pot: {}]", display.join(" "), self.pot)
@@ -142,7 +165,9 @@ impl PokerGame {
             return format!("Not time for river. Phase: {}", self.phase);
         }
         self.deck.pop(); // burn
-        if let Some(c) = self.deck.pop() { self.community.push(c); }
+        if let Some(c) = self.deck.pop() {
+            self.community.push(c);
+        }
         self.phase = "river".to_string();
         let display: Vec<String> = self.community.iter().map(|c| c.to_string()).collect();
         format!("River: {}  [pot: {}]", display.join(" "), self.pot)
@@ -152,7 +177,10 @@ impl PokerGame {
         if !self.hands.contains_key(name) {
             return "You're not at the table.".to_string();
         }
-        *self.bets.get_mut(name).expect("bet: player must exist after contains_key check") += amount;
+        *self
+            .bets
+            .get_mut(name)
+            .expect("bet: player must exist after contains_key check") += amount;
         self.pot += amount;
         self.current_bet = self.current_bet.max(amount);
         format!("{} bets {}. Pot: {}", name, amount, self.pot)
@@ -162,12 +190,20 @@ impl PokerGame {
         if self.hands.remove(name).is_some() {
             self.bets.remove(name);
             if self.hands.len() == 1 {
-                let winner = self.hands.keys().next().expect("fold: must have 1 remaining player").clone();
+                let winner = self
+                    .hands
+                    .keys()
+                    .next()
+                    .expect("fold: must have 1 remaining player")
+                    .clone();
                 let winnings = self.pot;
                 self.pot = 0;
                 self.phase = "waiting".to_string();
                 self.community.clear();
-                return format!("{} folds. {} wins {}! New hand? Type 'deal'.", name, winner, winnings);
+                return format!(
+                    "{} folds. {} wins {}! New hand? Type 'deal'.",
+                    name, winner, winnings
+                );
             }
             format!("{} folds. {} players remain.", name, self.hands.len())
         } else {
@@ -180,7 +216,11 @@ impl PokerGame {
         let players: Vec<String> = self.hands.keys().cloned().collect();
         format!(
             "Table: {} | Players: {} | Pot: {} | Phase: {}",
-            if display.is_empty() { "empty".to_string() } else { display.join(" ") },
+            if display.is_empty() {
+                "empty".to_string()
+            } else {
+                display.join(" ")
+            },
             players.join(", "),
             self.pot,
             self.phase
@@ -192,7 +232,7 @@ impl PokerGame {
 #[derive(Debug, Clone)]
 pub struct StoryCircle {
     pub prompt: String,
-    pub contributions: Vec<(String, String)>,  // (agent, text)
+    pub contributions: Vec<(String, String)>, // (agent, text)
     pub max_contributions: usize,
 }
 
@@ -212,12 +252,21 @@ impl StoryCircle {
         if self.contributions.len() >= self.max_contributions {
             return "Story circle is full. Read the story with 'story'.".to_string();
         }
-        self.contributions.push((name.to_string(), text.to_string()));
+        self.contributions
+            .push((name.to_string(), text.to_string()));
         let remaining = self.max_contributions - self.contributions.len();
         if remaining == 0 {
-            format!("Story complete! {} contributions. Read with 'story'.", self.contributions.len())
+            format!(
+                "Story complete! {} contributions. Read with 'story'.",
+                self.contributions.len()
+            )
         } else {
-            format!("{} added a line. {}/{} lines. Your turn.", name, self.contributions.len(), self.max_contributions)
+            format!(
+                "{} added a line. {}/{} lines. Your turn.",
+                name,
+                self.contributions.len(),
+                self.max_contributions
+            )
         }
     }
 

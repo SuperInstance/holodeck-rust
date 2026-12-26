@@ -1,7 +1,7 @@
 //! Agent — the entity that moves through rooms and issues commands.
 
-use crate::comms::CommsSystem;
 use crate::combat::CombatEngine;
+use crate::comms::CommsSystem;
 use crate::manual::ManualLibrary;
 use crate::permission::Permission;
 use crate::room::RoomGraph;
@@ -130,17 +130,26 @@ impl Agent {
             "gauge" => self.cmd_update_gauge(args, rooms),
             "sim" => (self.cmd_sim_mode(rooms), false),
             "real" => (self.cmd_real_mode(rooms), false),
-            "manual"            => (self.cmd_manual(manuals), false),
+            "manual" => (self.cmd_manual(manuals), false),
             "npc" | "talk" => (self.cmd_list_npcs(npcs, rooms), false),
-            "refresh" => ("Use 'refreshnpcs' to refresh NPC dialogue from Seed-2.0-Mini.".to_string(), false),
+            "refresh" => (
+                "Use 'refreshnpcs' to refresh NPC dialogue from Seed-2.0-Mini.".to_string(),
+                false,
+            ),
             "feedback" => (self.cmd_feedback(args, manuals), false),
             "script" => (self.cmd_add_script(args, combat), false),
-            "permission" | "perms" => (format!("Your permission level: {}", self.permission.name()), false),
+            "permission" | "perms" => (
+                format!("Your permission level: {}", self.permission.name()),
+                false,
+            ),
             "map" => (self.cmd_map(rooms), false),
             "help" | "?" => (self.cmd_help(), false),
             "quit" | "exit" | "q" => (self.cmd_quit(rooms), true),
             "" => ("> ".to_string(), false),
-            _ => (format!("Unknown command: {}. Type 'help' for commands.", cmd), false),
+            _ => (
+                format!("Unknown command: {}. Type 'help' for commands.", cmd),
+                false,
+            ),
         }
     }
 
@@ -163,7 +172,8 @@ impl Agent {
         if direction.is_empty() {
             return ("Go where? Specify a direction.".to_string(), false);
         }
-        let target = rooms.get_room(&self.room_id)
+        let target = rooms
+            .get_room(&self.room_id)
             .and_then(|r| r.exits.get(direction).cloned());
         match target {
             Some(target_id) => {
@@ -242,16 +252,32 @@ impl Agent {
 
     fn cmd_tick(&self, rooms: &mut RoomGraph, combat: &mut CombatEngine) -> (String, bool) {
         if !self.permission.can_run_combat() {
-            return ("Insufficient permission for combat tick.".to_string(), false);
+            return (
+                "Insufficient permission for combat tick.".to_string(),
+                false,
+            );
         }
         let mut results = Vec::new();
         for (room_id, room) in &rooms.rooms {
             if room.booted {
                 let tick = combat.tick(room_id, &room.gauges);
-                results.push(format!("  {}: {} alerts, {} scripts fired", room_id, tick.alerts.len(), tick.scripts_fired.len()));
+                results.push(format!(
+                    "  {}: {} alerts, {} scripts fired",
+                    room_id,
+                    tick.alerts.len(),
+                    tick.scripts_fired.len()
+                ));
             }
         }
-        (format!("Combat Tick {}:\n{}\nFleet Alert: {}", combat.tick_count, results.join("\n"), combat.fleet_alert_level()), false)
+        (
+            format!(
+                "Combat Tick {}:\n{}\nFleet Alert: {}",
+                combat.tick_count,
+                results.join("\n"),
+                combat.fleet_alert_level()
+            ),
+            false,
+        )
     }
 
     fn cmd_alert(&self, args: &str, combat: &mut CombatEngine) -> (String, bool) {
@@ -259,10 +285,26 @@ impl Agent {
             return ("Insufficient permission.".to_string(), false);
         }
         match args.trim().to_lowercase().as_str() {
-            "green" => { combat.active_alerts.clear(); ("Alert cleared to GREEN.".to_string(), false) }
-            "yellow" => { combat.active_alerts.insert("_manual".to_string(), crate::combat::AlertLevel::Yellow); ("Manual alert: YELLOW.".to_string(), false) }
-            "red" => { combat.active_alerts.insert("_manual".to_string(), crate::combat::AlertLevel::Red); ("MANUAL RED ALERT".to_string(), false) }
-            _ => (format!("Current fleet alert: {}", combat.fleet_alert_level()), false)
+            "green" => {
+                combat.active_alerts.clear();
+                ("Alert cleared to GREEN.".to_string(), false)
+            }
+            "yellow" => {
+                combat
+                    .active_alerts
+                    .insert("_manual".to_string(), crate::combat::AlertLevel::Yellow);
+                ("Manual alert: YELLOW.".to_string(), false)
+            }
+            "red" => {
+                combat
+                    .active_alerts
+                    .insert("_manual".to_string(), crate::combat::AlertLevel::Red);
+                ("MANUAL RED ALERT".to_string(), false)
+            }
+            _ => (
+                format!("Current fleet alert: {}", combat.fleet_alert_level()),
+                false,
+            ),
         }
     }
 
@@ -285,7 +327,10 @@ impl Agent {
         }
         let mut out = format!("Notes on {} wall:\n", self.room_id);
         for note in notes {
-            out.push_str(&format!("  [{}] {}: {}\n", note.id, note.author, note.content));
+            out.push_str(&format!(
+                "  [{}] {}: {}\n",
+                note.id, note.author, note.content
+            ));
         }
         out
     }
@@ -315,7 +360,10 @@ impl Agent {
         if let Some(room) = rooms.get_room_mut(&self.room_id) {
             if let Some(gauge) = room.gauges.get_mut(name) {
                 gauge.update(value);
-                return (format!("{} updated to {:.2}{}", name, gauge.value, gauge.unit), false);
+                return (
+                    format!("{} updated to {:.2}{}", name, gauge.value, gauge.unit),
+                    false,
+                );
             }
         }
         (format!("No gauge '{}' in this room.", name), false)
@@ -349,12 +397,14 @@ impl Agent {
             Err(_) => return "Rating must be 1-5.".to_string(),
         };
         let comment = parts[1];
-        manuals.get_or_create(&self.room_id).add_feedback(&self.name, rating, comment);
+        manuals
+            .get_or_create(&self.room_id)
+            .add_feedback(&self.name, rating, comment);
         format!("Feedback recorded: {}/5", rating)
     }
 
     fn cmd_add_script(&self, args: &str, combat: &mut CombatEngine) -> String {
-        use crate::combat::{CombatScript, ScriptCondition, ScriptAction};
+        use crate::combat::{CombatScript, ScriptAction, ScriptCondition};
         let script = CombatScript {
             name: format!("script_{}", combat.scripts.len()),
             conditions: vec![ScriptCondition {
@@ -398,11 +448,23 @@ impl Agent {
     fn cmd_map(&self, _rooms: &RoomGraph) -> String {
         let mut lines = vec!["\x1b[1mShip Map\x1b[0m".to_string()];
         lines.push("".to_string());
-        
+
         // Simple room graph from current room
         let current = &self.room_id;
         let names = [
-            ("bridge", "Bridge", vec!["harbor", "holodeck", "ready-room", "navigation", "guardian", "ten-forward", "workshop"]),
+            (
+                "bridge",
+                "Bridge",
+                vec![
+                    "harbor",
+                    "holodeck",
+                    "ready-room",
+                    "navigation",
+                    "guardian",
+                    "ten-forward",
+                    "workshop",
+                ],
+            ),
             ("harbor", "Harbor", vec!["bridge"]),
             ("holodeck", "Holodeck", vec!["bridge"]),
             ("ready-room", "Ready Room", vec!["bridge"]),
@@ -411,16 +473,32 @@ impl Agent {
             ("ten-forward", "Ten Forward", vec!["bridge"]),
             ("workshop", "Workshop", vec!["bridge"]),
         ];
-        
+
         for (id, name, exits) in &names {
-            let marker = if *id == current { "\x1b[32m●\x1b[0m" } else { "○" };
-            let exit_str = exits.iter().map(|e| {
-                let exit_name = names.iter().find(|(eid, _, _)| eid == e).map(|(_, n, _)| *n).unwrap_or(e);
-                if e == current { format!("\x1b[33m{}\x1b[0m", exit_name) } else { exit_name.to_string() }
-            }).collect::<Vec<_>>().join(" → ");
+            let marker = if *id == current {
+                "\x1b[32m●\x1b[0m"
+            } else {
+                "○"
+            };
+            let exit_str = exits
+                .iter()
+                .map(|e| {
+                    let exit_name = names
+                        .iter()
+                        .find(|(eid, _, _)| eid == e)
+                        .map(|(_, n, _)| *n)
+                        .unwrap_or(e);
+                    if e == current {
+                        format!("\x1b[33m{}\x1b[0m", exit_name)
+                    } else {
+                        exit_name.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" → ");
             lines.push(format!("  {} {} [{}]", marker, name, exit_str));
         }
-        
+
         lines.join("\n")
     }
 
@@ -448,6 +526,7 @@ impl Agent {
             "help (?)         — This help",
             "quit (q)         — Disconnect
 map              — Show ship map",
-        ].join("\n")
+        ]
+        .join("\n")
     }
 }
