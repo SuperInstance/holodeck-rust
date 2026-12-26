@@ -512,9 +512,6 @@ async fn command_loop(
                     poker,
                     ten_forward_chat,
                     agents,
-                    active_program: _,
-                    ai_director: _,
-                    agent_actions: _,
                     ..
                 } = &mut *s;
                 let agent = agents

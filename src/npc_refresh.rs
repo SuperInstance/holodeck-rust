@@ -12,6 +12,12 @@ pub struct NpcRefresh {
     pub failures: u32,
 }
 
+impl Default for NpcRefresh {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl NpcRefresh {
     pub fn new() -> Self {
         Self {

@@ -72,6 +72,12 @@ pub struct CombatEngine {
     pub history: Vec<CombatTick>,
 }
 
+impl Default for CombatEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl CombatEngine {
     pub fn new() -> Self {
         Self {
@@ -175,7 +181,7 @@ impl CombatEngine {
     pub fn add_script(&mut self, script: CombatScript) {
         self.scripts.push(script);
         // Sort by priority (highest first)
-        self.scripts.sort_by(|a, b| b.priority.cmp(&a.priority));
+        self.scripts.sort_by_key(|s| std::cmp::Reverse(s.priority));
     }
 
     /// Fleet-wide alert level

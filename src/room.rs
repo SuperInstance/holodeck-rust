@@ -114,6 +114,12 @@ pub struct RoomGraph {
     pub rooms: HashMap<String, Room>,
 }
 
+impl Default for RoomGraph {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl RoomGraph {
     pub fn new() -> Self {
         Self {

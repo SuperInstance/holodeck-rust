@@ -67,6 +67,12 @@ pub struct MailItem {
     pub read: bool,
 }
 
+impl Default for CommsSystem {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl CommsSystem {
     pub fn new() -> Self {
         Self {

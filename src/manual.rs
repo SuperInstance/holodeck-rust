@@ -87,6 +87,12 @@ pub struct ManualLibrary {
     pub manuals: HashMap<String, LivingManual>,
 }
 
+impl Default for ManualLibrary {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ManualLibrary {
     pub fn new() -> Self {
         Self {

@@ -114,9 +114,9 @@ impl UnderwaterRoom {
         let num_bins = self.sonar_ping.len();
         let mut returns = vec![0.0_f64; num_bins];
         let seabed_idx = (num_bins as f64 * 0.8) as usize;
-        for i in 0..num_bins {
+        for (i, value) in returns.iter_mut().enumerate() {
             let dist = (i as i32 - seabed_idx as i32).abs() as f64;
-            returns[i] += (1.0 - dist / 8.0).max(0.0) * 0.9;
+            *value += (1.0 - dist / 8.0).max(0.0) * 0.9;
         }
         for fish in &self.fish_schools {
             let idx = ((fish.depth / 100.0) * num_bins as f64) as usize;
@@ -125,8 +125,8 @@ impl UnderwaterRoom {
             }
         }
         let atten = self.water_type.attenuation_coefficient(self.depth);
-        for i in 0..num_bins {
-            returns[i] *= (-atten * i as f64).exp();
+        for (i, value) in returns.iter_mut().enumerate() {
+            *value *= (-atten * i as f64).exp();
         }
         self.sonar_ping = returns;
     }

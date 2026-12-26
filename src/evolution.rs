@@ -20,6 +20,12 @@ pub struct ScriptEvolver {
     last_active: HashMap<String, u64>,
 }
 
+impl Default for ScriptEvolver {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ScriptEvolver {
     pub fn new() -> Self {
         ScriptEvolver {

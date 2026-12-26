@@ -59,6 +59,12 @@ fn shuffled_deck() -> Vec<Card> {
     deck
 }
 
+impl Default for PokerGame {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl PokerGame {
     pub fn new() -> Self {
         Self {
