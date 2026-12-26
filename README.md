@@ -1,4 +1,4 @@
-# Holodeck Rust v0.3
+# Holodeck Rust v0.4
 
 🦐 **Cocapn fleet — lighthouse keeper architecture**
 
