@@ -12,6 +12,12 @@ pub struct NpcRefresh {
     pub failures: u32,
 }
 
+impl Default for NpcRefresh {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl NpcRefresh {
     pub fn new() -> Self {
         Self {
@@ -33,19 +39,17 @@ pub async fn refresh_npcs_async(
     let mut failures = 0;
 
     for npc in npcs.iter_mut() {
-        let gauge_summary = gauge_snapshots.iter()
+        let gauge_summary = gauge_snapshots
+            .iter()
             .find(|(rid, _)| rid == &npc.room_id)
             .map(|(_, readings)| readings.join(", "))
             .unwrap_or_else(|| "No sensor data.".to_string());
 
         let time_str = chrono::Utc::now().format("%H:%M UTC").to_string();
-        let context = format!(
-            "Current readings: {}. Fleet alert: GREEN. Time: {}",
-            gauge_summary, time_str
-        );
+        let context = format!("Current readings: {}. Time: {}", gauge_summary, time_str);
 
         let body = serde_json::json!({
-            "model": "ByteDance/Seed-2.0-mini",
+            "model": setting("HOLODECK_AI_MODEL", "ByteDance/Seed-2.0-mini"),
             "messages": [
                 {"role": "system", "content": npc.system_prompt.clone()},
                 {"role": "user", "content": format!("An agent approaches. {}. Give a brief greeting (1-2 sentences) referencing current conditions.", context)}
@@ -55,14 +59,17 @@ pub async fn refresh_npcs_async(
         });
 
         match client
-            .post("https://api.deepinfra.com/v1/openai/chat/completions")
+            .post(setting(
+                "HOLODECK_AI_URL",
+                "https://api.deepinfra.com/v1/openai/chat/completions",
+            ))
             .header("Authorization", format!("Bearer {}", api_key))
             .json(&body)
             .timeout(std::time::Duration::from_secs(15))
             .send()
             .await
         {
-            Ok(resp) => {
+            Ok(resp) if resp.status().is_success() => {
                 if let Ok(data) = resp.json::<serde_json::Value>().await {
                     if let Some(content) = data["choices"][0]["message"]["content"].as_str() {
                         npc.greeting = content.trim().to_string();
@@ -76,13 +83,21 @@ pub async fn refresh_npcs_async(
                     failures += 1;
                 }
             }
-            Err(_) => {
+            _ => {
                 failures += 1;
             }
         }
     }
 
     (npcs, total_cost, failures)
+}
+
+/// What an environment variable says, or `default`.
+fn setting(name: &str, default: &str) -> String {
+    std::env::var(name)
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| default.to_string())
 }
 
 #[cfg(test)]

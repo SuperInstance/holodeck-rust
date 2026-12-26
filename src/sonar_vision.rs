@@ -6,8 +6,8 @@
 //! Room hierarchy:
 //!   OceanSurface (0-5m) → WaterColumn (5-50m) → Seabed (50m+)
 
-use crate::room::{Room, DataSource};
 use crate::gauge::Gauge;
+use crate::room::{DataSource, Room};
 
 /// Water type classification (Jerlov water types simplified)
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -114,9 +114,9 @@ impl UnderwaterRoom {
         let num_bins = self.sonar_ping.len();
         let mut returns = vec![0.0_f64; num_bins];
         let seabed_idx = (num_bins as f64 * 0.8) as usize;
-        for i in 0..num_bins {
+        for (i, value) in returns.iter_mut().enumerate() {
             let dist = (i as i32 - seabed_idx as i32).abs() as f64;
-            returns[i] += (1.0 - dist / 8.0).max(0.0) * 0.9;
+            *value += (1.0 - dist / 8.0).max(0.0) * 0.9;
         }
         for fish in &self.fish_schools {
             let idx = ((fish.depth / 100.0) * num_bins as f64) as usize;
@@ -125,8 +125,8 @@ impl UnderwaterRoom {
             }
         }
         let atten = self.water_type.attenuation_coefficient(self.depth);
-        for i in 0..num_bins {
-            returns[i] *= (-atten * i as f64).exp();
+        for (i, value) in returns.iter_mut().enumerate() {
+            *value *= (-atten * i as f64).exp();
         }
         self.sonar_ping = returns;
     }
@@ -134,11 +134,19 @@ impl UnderwaterRoom {
     pub fn to_holodeck_room(&self, id: &str, name: &str) -> Room {
         let mut room = Room::new(id, name, &self.generate_description());
         room.data_source = DataSource::Sim;
-        room.add_gauge(Gauge::new("depth", "m", 0.0, 100.0));
-        room.add_gauge(Gauge::new("temperature", "°C", -5.0, 40.0));
-        room.add_gauge(Gauge::new("visibility", "m", 0.0, 50.0));
-        room.add_gauge(Gauge::new("ambient_light", "%", 0.0, 1.0));
-        room.add_gauge(Gauge::new("bioluminescence", "", 0.0, 1.0));
+        // (name, unit, yellow, red, value); red below yellow means low is bad.
+        let flag = if self.bioluminescence { 1.0 } else { 0.0 };
+        for (name, unit, yellow, red, value) in [
+            ("depth", "m", 100.0, 200.0, self.depth),
+            ("temperature", "°C", 30.0, 40.0, self.temperature_c),
+            ("visibility", "m", 3.0, 1.0, self.visibility_m),
+            ("ambient_light", "", 2.0, 2.0, self.ambient_light),
+            ("bioluminescence", "", 2.0, 2.0, flag),
+        ] {
+            let mut gauge = Gauge::new(name, unit, yellow, red);
+            gauge.update(value);
+            room.add_gauge(gauge);
+        }
         room
     }
 }
@@ -150,7 +158,10 @@ impl UnderwaterRoomBuilder {
     pub fn build_ocean_surface(rooms: &mut Vec<Room>) -> String {
         let mut underwater = UnderwaterRoom::new(2.0, WaterType::Coastal);
         underwater.fish_schools.push(FishSchool {
-            species: "Anchovy".into(), depth: 3.0, size: 200, biomass_kg: 10.0,
+            species: "Anchovy".into(),
+            depth: 3.0,
+            size: 200,
+            biomass_kg: 10.0,
         });
         underwater.simulate_sonar_ping();
         let room = underwater.to_holodeck_room("ocean-surface", "Ocean Surface");
@@ -163,13 +174,22 @@ impl UnderwaterRoomBuilder {
         let mut underwater = UnderwaterRoom::new(depth, water_type);
         match depth as u32 {
             0..=10 => underwater.fish_schools.push(FishSchool {
-                species: "Herring".into(), depth: 8.0, size: 150, biomass_kg: 15.0,
+                species: "Herring".into(),
+                depth: 8.0,
+                size: 150,
+                biomass_kg: 15.0,
             }),
             11..=30 => underwater.fish_schools.push(FishSchool {
-                species: "Cod".into(), depth: 25.0, size: 50, biomass_kg: 40.0,
+                species: "Cod".into(),
+                depth: 25.0,
+                size: 50,
+                biomass_kg: 40.0,
             }),
             _ => underwater.fish_schools.push(FishSchool {
-                species: "Lanternfish".into(), depth, size: 500, biomass_kg: 5.0,
+                species: "Lanternfish".into(),
+                depth,
+                size: 500,
+                biomass_kg: 5.0,
             }),
         }
         underwater.simulate_sonar_ping();
@@ -187,10 +207,14 @@ impl UnderwaterRoomBuilder {
         underwater.seabed_features.push(SeabedFeature {
             feature_type: "rock_formation".into(),
             depth,
-            description: "A jagged rock formation rises from the seafloor, covered in anemones.".into(),
+            description: "A jagged rock formation rises from the seafloor, covered in anemones."
+                .into(),
         });
         underwater.fish_schools.push(FishSchool {
-            species: "Hagfish".into(), depth, size: 20, biomass_kg: 8.0,
+            species: "Hagfish".into(),
+            depth,
+            size: 20,
+            biomass_kg: 8.0,
         });
         underwater.simulate_sonar_ping();
         let room = underwater.to_holodeck_room(
@@ -263,7 +287,8 @@ mod tests {
     fn test_full_underwater_exploration_chain() {
         let mut rooms = Vec::new();
         let surface = UnderwaterRoomBuilder::build_ocean_surface(&mut rooms);
-        let column = UnderwaterRoomBuilder::build_water_column(&mut rooms, 25.0, WaterType::Oceanic);
+        let column =
+            UnderwaterRoomBuilder::build_water_column(&mut rooms, 25.0, WaterType::Oceanic);
         let seabed = UnderwaterRoomBuilder::build_seabed(&mut rooms, 50.0);
         assert_eq!(rooms.len(), 3);
         assert_ne!(surface, "");

@@ -18,12 +18,12 @@ pub struct Message {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Channel {
-    Say,      // Room-local
-    Tell,     // Direct to agent
-    Yell,     // Ship-wide
-    Gossip,   // Fleet-wide
-    Ooc,      // Out-of-character
-    Note,     // Wall note (persistent)
+    Say,    // Room-local
+    Tell,   // Direct to agent
+    Yell,   // Ship-wide
+    Gossip, // Fleet-wide
+    Ooc,    // Out-of-character
+    Note,   // Wall note (persistent)
 }
 
 impl std::fmt::Display for Channel {
@@ -39,10 +39,13 @@ impl std::fmt::Display for Channel {
     }
 }
 
+/// Most notes on one wall and most mail in one box; the oldest goes first.
+const MAX_PER_BOX: usize = 100;
+
 pub struct CommsSystem {
     pub history: Vec<Message>,
     pub wall_notes: HashMap<String, Vec<WallNote>>, // room_id -> notes
-    pub mailboxes: HashMap<String, Vec<MailItem>>,   // agent -> mail
+    pub mailboxes: HashMap<String, Vec<MailItem>>,  // agent -> mail
     pub max_history: usize,
 }
 
@@ -62,6 +65,12 @@ pub struct MailItem {
     pub body: String,
     pub timestamp: i64,
     pub read: bool,
+}
+
+impl Default for CommsSystem {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl CommsSystem {
@@ -100,14 +109,21 @@ impl CommsSystem {
             target_agent: Some(target.to_string()),
         };
         // Deliver to mailbox
-        self.mailboxes.entry(target.to_string()).or_default().push(MailItem {
-            id: msg.id.clone(),
-            from: sender.to_string(),
-            subject: "Direct message".to_string(),
-            body: content.to_string(),
-            timestamp: msg.timestamp,
-            read: false,
-        });
+        let mail = self.mailboxes.entry(target.to_string()).or_default();
+        if mail.len() >= MAX_PER_BOX {
+            mail.remove(0);
+        }
+        self.mailboxes
+            .entry(target.to_string())
+            .or_default()
+            .push(MailItem {
+                id: msg.id.clone(),
+                from: sender.to_string(),
+                subject: "Direct message".to_string(),
+                body: content.to_string(),
+                timestamp: msg.timestamp,
+                read: false,
+            });
         self.history.push(msg.clone());
         self.trim_history();
         msg
@@ -144,16 +160,26 @@ impl CommsSystem {
     }
 
     pub fn write_note(&mut self, room_id: &str, author: &str, content: &str) {
-        self.wall_notes.entry(room_id.to_string()).or_default().push(WallNote {
-            id: uuid::Uuid::new_v4().to_string()[..8].to_string(),
-            author: author.to_string(),
-            content: content.to_string(),
-            timestamp: chrono::Utc::now().timestamp(),
-        });
+        let wall = self.wall_notes.entry(room_id.to_string()).or_default();
+        if wall.len() >= MAX_PER_BOX {
+            wall.remove(0);
+        }
+        self.wall_notes
+            .entry(room_id.to_string())
+            .or_default()
+            .push(WallNote {
+                id: uuid::Uuid::new_v4().to_string()[..8].to_string(),
+                author: author.to_string(),
+                content: content.to_string(),
+                timestamp: chrono::Utc::now().timestamp(),
+            });
     }
 
     pub fn read_notes(&self, room_id: &str) -> Vec<&WallNote> {
-        self.wall_notes.get(room_id).map(|n| n.iter().collect()).unwrap_or_default()
+        self.wall_notes
+            .get(room_id)
+            .map(|n| n.iter().collect())
+            .unwrap_or_default()
     }
 
     pub fn check_mail(&mut self, agent: &str) -> Vec<MailItem> {
@@ -170,8 +196,12 @@ impl CommsSystem {
 
     #[allow(dead_code)]
     pub fn room_messages(&self, room_id: &str, limit: usize) -> Vec<&Message> {
-        self.history.iter()
-            .filter(|m| m.target_room.as_deref() == Some(room_id) || matches!(m.channel, Channel::Yell | Channel::Gossip))
+        self.history
+            .iter()
+            .filter(|m| {
+                m.target_room.as_deref() == Some(room_id)
+                    || matches!(m.channel, Channel::Yell | Channel::Gossip)
+            })
             .rev()
             .take(limit)
             .collect()

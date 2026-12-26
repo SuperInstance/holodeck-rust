@@ -29,19 +29,38 @@ impl Gauge {
         }
     }
 
+    /// Store a reading. `history` holds the readings, the newest last.
     pub fn update(&mut self, value: f64) {
-        self.history.push_back(self.value);
+        self.value = value;
+        self.history.push_back(value);
         if self.history.len() > HISTORY_LEN {
             self.history.pop_front();
         }
-        self.value = value;
     }
 
+    /// False until the gauge has been given a value.
+    pub fn has_reading(&self) -> bool {
+        !self.history.is_empty() || self.value != 0.0
+    }
+
+    /// When `red_threshold` is below `yellow_threshold`, low values are bad.
+    /// Otherwise the size of the value is compared, so -8 counts as 8.
+    /// A value that is not a finite number is always Red.
     pub fn status(&self) -> GaugeStatus {
-        let abs = self.value.abs();
-        if abs >= self.red_threshold {
+        if !self.value.is_finite() {
+            return GaugeStatus::Red;
+        }
+        let low_is_bad = self.red_threshold < self.yellow_threshold;
+        let past = |limit: f64| {
+            if low_is_bad {
+                self.value <= limit
+            } else {
+                self.value.abs() >= limit
+            }
+        };
+        if past(self.red_threshold) {
             GaugeStatus::Red
-        } else if abs >= self.yellow_threshold {
+        } else if past(self.yellow_threshold) {
             GaugeStatus::Yellow
         } else {
             GaugeStatus::Green
@@ -70,21 +89,39 @@ impl Gauge {
         if recent.len() < 2 {
             return 0.0;
         }
-        (recent.first().copied().unwrap_or(0.0) - recent.last().copied().unwrap_or(0.0)) / recent.len() as f64
+        (recent.first().copied().unwrap_or(0.0) - recent.last().copied().unwrap_or(0.0))
+            / recent.len() as f64
     }
 
     pub fn display(&self) -> String {
+        if !self.has_reading() {
+            return format!("  ? {}: no reading", self.name);
+        }
         let status_char = match self.status() {
             GaugeStatus::Green => '.',
             GaugeStatus::Yellow => '~',
             GaugeStatus::Red => '!',
         };
-        let jitter_indicator = if self.jitter() > self.value * 0.1 { "⚡" } else { " " };
-        let trend_indicator = if self.trend() > 0.01 { "↑" } else if self.trend() < -0.01 { "↓" } else { "→" };
+        let jitter_indicator = if self.jitter() > self.value.abs() * 0.1 {
+            "⚡"
+        } else {
+            " "
+        };
+        let trend_indicator = if self.trend() > 0.01 {
+            "↑"
+        } else if self.trend() < -0.01 {
+            "↓"
+        } else {
+            "→"
+        };
         format!(
             "  {} {}: {:.2}{} [{}] {}{}",
-            trend_indicator, self.name, self.value, self.unit,
-            status_char, jitter_indicator,
+            trend_indicator,
+            self.name,
+            self.value,
+            self.unit,
+            status_char,
+            jitter_indicator,
             match self.status() {
                 GaugeStatus::Green => "",
                 GaugeStatus::Yellow => " WARNING",

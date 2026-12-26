@@ -78,23 +78,40 @@ impl DirectorState {
     /// Generate the user prompt with current state
     pub fn state_prompt(&self, program: &ActiveProgram, agent_actions: &[String]) -> String {
         let mut lines = vec![
-            format!("Program: {} (difficulty {:?})", program.program.name, program.program.difficulty),
-            format!("Tick: {} | Score: {:.0} | Violations: {}", program.tick, program.score, program.violations),
+            format!(
+                "Program: {} (difficulty {:?})",
+                program.program.name, program.program.difficulty
+            ),
+            format!(
+                "Tick: {} | Score: {:.0} | Violations: {}",
+                program.tick, program.score, program.violations
+            ),
             String::from("Current gauges:"),
         ];
 
         for (name, value) in &program.gauge_values {
             let config = &program.program.gauges[name];
             let status = if config.threshold_dir == crate::holodeck::ThresholdDir::Above {
-                if *value >= config.critical_threshold { "CRITICAL" }
-                else if *value >= config.warning_threshold { "WARNING" }
-                else { "nominal" }
+                if *value >= config.critical_threshold {
+                    "CRITICAL"
+                } else if *value >= config.warning_threshold {
+                    "WARNING"
+                } else {
+                    "nominal"
+                }
             } else {
-                if *value <= config.critical_threshold { "CRITICAL" }
-                else if *value <= config.warning_threshold { "WARNING" }
-                else { "nominal" }
+                if *value <= config.critical_threshold {
+                    "CRITICAL"
+                } else if *value <= config.warning_threshold {
+                    "WARNING"
+                } else {
+                    "nominal"
+                }
             };
-            lines.push(format!("  {} = {:.1}{} [{}]", name, value, config.unit, status));
+            lines.push(format!(
+                "  {} = {:.1}{} [{}]",
+                name, value, config.unit, status
+            ));
         }
 
         if !agent_actions.is_empty() {
@@ -133,7 +150,7 @@ impl DirectorState {
         match parts[0].to_uppercase().as_str() {
             "SPIKE" if parts.len() >= 3 => {
                 let name = parts[1].to_string();
-                let delta: f64 = parts[2].parse().ok()?;
+                let delta: f64 = parts[2].parse().ok().filter(|d: &f64| d.is_finite())?;
                 Some(ProgramEvent {
                     tick: current_tick + 1,
                     action: EventAction::GaugeSpike { name, delta },
@@ -142,23 +159,25 @@ impl DirectorState {
             "CASCADE" if parts.len() >= 3 => {
                 // CASCADE gauge1 gauge2 delta  or  CASCADE gauge1 gauge2 gauge3 delta
                 let delta_str = parts.last()?;
-                let delta: f64 = delta_str.parse().ok()?;
-                let names: Vec<String> = parts[1..parts.len()-1]
+                let delta: f64 = delta_str.parse().ok().filter(|d: &f64| d.is_finite())?;
+                let names: Vec<String> = parts[1..parts.len() - 1]
                     .iter()
                     .map(|s| s.to_string())
                     .collect();
-                if names.is_empty() { return None; }
+                if names.is_empty() {
+                    return None;
+                }
                 Some(ProgramEvent {
                     tick: current_tick + 1,
                     action: EventAction::Cascade { names, delta },
                 })
             }
-            "FAIL" if parts.len() >= 2 => {
-                Some(ProgramEvent {
-                    tick: current_tick + 1,
-                    action: EventAction::GaugeFail { name: parts[1].to_string() },
-                })
-            }
+            "FAIL" if parts.len() >= 2 => Some(ProgramEvent {
+                tick: current_tick + 1,
+                action: EventAction::GaugeFail {
+                    name: parts[1].to_string(),
+                },
+            }),
             "MESSAGE" if parts.len() >= 2 => {
                 let text = parts[1..].join(" ");
                 Some(ProgramEvent {

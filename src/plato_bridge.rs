@@ -28,7 +28,10 @@ pub struct ConstraintBlock {
 
 impl Default for ConstraintBlock {
     fn default() -> Self {
-        Self { tolerance: 0.05, threshold: 0.5 }
+        Self {
+            tolerance: 0.05,
+            threshold: 0.5,
+        }
     }
 }
 
@@ -128,12 +131,12 @@ impl Tile {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoomSentiment {
     pub room_id: String,
-    pub energy: f64,       // 0-1: how active is this room?
-    pub flow: f64,         // 0-1: is work progressing smoothly?
-    pub frustration: f64,  // 0-1: are agents stuck or failing?
-    pub discovery: f64,    // 0-1: new insights happening?
-    pub tension: f64,      // 0-1: conflict or urgency?
-    pub confidence: f64,   // 0-1: do agents know what they're doing?
+    pub energy: f64,      // 0-1: how active is this room?
+    pub flow: f64,        // 0-1: is work progressing smoothly?
+    pub frustration: f64, // 0-1: are agents stuck or failing?
+    pub discovery: f64,   // 0-1: new insights happening?
+    pub tension: f64,     // 0-1: conflict or urgency?
+    pub confidence: f64,  // 0-1: do agents know what they're doing?
 }
 
 impl Default for RoomSentiment {
@@ -152,13 +155,16 @@ impl Default for RoomSentiment {
 
 impl RoomSentiment {
     pub fn for_room(room_id: &str) -> Self {
-        Self { room_id: room_id.to_string(), ..Default::default() }
+        Self {
+            room_id: room_id.to_string(),
+            ..Default::default()
+        }
     }
 
     pub fn observe(&mut self, reward: f64, is_new: bool) {
         let alpha = 0.1;
         self.energy = self.energy * (1.0 - alpha) + 1.0 * alpha;
-        
+
         if reward > 0.0 {
             self.flow = self.flow * (1.0 - alpha) + 1.0 * alpha;
             self.confidence = self.confidence * (1.0 - alpha) + 0.8 * alpha;
@@ -185,8 +191,14 @@ impl RoomSentiment {
     }
 
     pub fn to_jepa_vector(&self) -> [f64; 6] {
-        [self.energy, self.flow, self.frustration,
-         self.discovery, self.tension, self.confidence]
+        [
+            self.energy,
+            self.flow,
+            self.frustration,
+            self.discovery,
+            self.tension,
+            self.confidence,
+        ]
     }
 }
 
@@ -237,7 +249,8 @@ impl PlatoBridge {
 
         let tile = Tile::from_event(room_id, agent, action, outcome, reward, timestamp);
 
-        let sentiment = self.sentiments
+        let sentiment = self
+            .sentiments
             .entry(room_id.to_string())
             .or_insert_with(|| RoomSentiment::for_room(room_id));
         sentiment.observe(reward, is_discovery);
@@ -246,7 +259,7 @@ impl PlatoBridge {
         self.event_count += 1;
 
         if self.tiles.len() >= self.max_tiles {
-            self.flush();
+            let _ = self.flush();
         }
 
         tile
@@ -258,38 +271,51 @@ impl PlatoBridge {
 
     #[allow(dead_code)]
     pub fn get_bias(&self, room_id: &str) -> BiasConfig {
-        self.sentiments.get(room_id)
+        self.sentiments
+            .get(room_id)
             .map(|s| s.bias())
-            .unwrap_or_else(|| BiasConfig { explore_bias: 0.1, safe_bias: 0.1, novel_bias: 0.1 })
+            .unwrap_or_else(|| BiasConfig {
+                explore_bias: 0.1,
+                safe_bias: 0.1,
+                novel_bias: 0.1,
+            })
     }
 
     pub fn room_tiles(&self, room_id: &str, limit: usize) -> Vec<&Tile> {
-        self.tiles.iter()
+        self.tiles
+            .iter()
             .filter(|t| t.room_id == room_id)
             .rev()
             .take(limit)
             .collect()
     }
 
-    pub fn flush(&mut self) {
-        if self.tiles.is_empty() { return; }
-        
-        let timestamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-
-        let filename = self.tile_dir.join(format!("tiles-{}.json", timestamp));
-        let json = serde_json::to_string_pretty(&self.tiles).unwrap_or_default();
-        fs::write(&filename, json).ok();
-        
-        println!("💾 Flushed {} tiles to {:?}", self.tiles.len(), filename);
+    /// Write the buffered tiles to a new file. They are kept if that fails.
+    pub fn flush(&mut self) -> std::io::Result<usize> {
+        let count = self.tiles.len();
+        if count == 0 {
+            return Ok(0);
+        }
+        let filename = self
+            .tile_dir
+            .join(format!("tiles-{}.json", uuid::Uuid::new_v4()));
+        let json = serde_json::to_string_pretty(&self.tiles)?;
+        if let Err(e) = fs::write(&filename, json) {
+            eprintln!("Could not write tiles to {:?}: {}", filename, e);
+            // Do not grow without end while the disk refuses.
+            let extra = self.tiles.len().saturating_sub(self.max_tiles);
+            self.tiles.drain(..extra);
+            return Err(e);
+        }
+        println!("💾 Flushed {} tiles to {:?}", count, filename);
         self.tiles.clear();
+        Ok(count)
     }
 
     #[allow(dead_code)]
     pub fn export_jepa_context(&self) -> HashMap<String, [f64; 6]> {
-        self.sentiments.iter()
+        self.sentiments
+            .iter()
             .map(|(k, v)| (k.clone(), v.to_jepa_vector()))
             .collect()
     }

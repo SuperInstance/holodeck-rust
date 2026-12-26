@@ -19,7 +19,7 @@ pub struct CombatScript {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScriptCondition {
     pub gauge_name: String,
-    pub operator: String, // ">", "<", "==", "jitter>", "trend>"
+    pub operator: String, // ">", "<", "==", "jitter>", "trend>", "trend<"
     pub value: f64,
 }
 
@@ -72,6 +72,12 @@ pub struct CombatEngine {
     pub history: Vec<CombatTick>,
 }
 
+impl Default for CombatEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl CombatEngine {
     pub fn new() -> Self {
         Self {
@@ -95,7 +101,7 @@ impl CombatEngine {
 
         // Check each gauge for threshold breaches
         let mut max_alert = AlertLevel::Green;
-        for gauge in gauges.values() {
+        for gauge in gauges.values().filter(|g| g.has_reading()) {
             let alert = match gauge.status() {
                 GaugeStatus::Red => {
                     tick.alerts.push(Alert {
@@ -103,7 +109,10 @@ impl CombatEngine {
                         room_id: room_id.to_string(),
                         gauge_name: gauge.name.clone(),
                         value: gauge.value,
-                        message: format!("{} CRITICAL: {} = {:.2}{}", room_id, gauge.name, gauge.value, gauge.unit),
+                        message: format!(
+                            "{} CRITICAL: {} = {:.2}{}",
+                            room_id, gauge.name, gauge.value, gauge.unit
+                        ),
                     });
                     AlertLevel::Red
                 }
@@ -113,7 +122,10 @@ impl CombatEngine {
                         room_id: room_id.to_string(),
                         gauge_name: gauge.name.clone(),
                         value: gauge.value,
-                        message: format!("{} WARNING: {} = {:.2}{}", room_id, gauge.name, gauge.value, gauge.unit),
+                        message: format!(
+                            "{} WARNING: {} = {:.2}{}",
+                            room_id, gauge.name, gauge.value, gauge.unit
+                        ),
                     });
                     AlertLevel::Yellow
                 }
@@ -146,8 +158,8 @@ impl CombatEngine {
     fn evaluate_script(&self, script: &CombatScript, gauges: &HashMap<String, Gauge>) -> bool {
         for cond in &script.conditions {
             let gauge = match gauges.get(&cond.gauge_name) {
-                Some(g) => g,
-                None => return false,
+                Some(g) if g.has_reading() => g,
+                _ => return false,
             };
             let val = match cond.operator.as_str() {
                 ">" => gauge.value > cond.value,
@@ -155,6 +167,7 @@ impl CombatEngine {
                 "==" => (gauge.value - cond.value).abs() < 0.01,
                 "jitter>" => gauge.jitter() > cond.value,
                 "trend>" => gauge.trend() > cond.value,
+                "trend<" => gauge.trend() < cond.value,
                 _ => false,
             };
             if !val {
@@ -168,12 +181,16 @@ impl CombatEngine {
     pub fn add_script(&mut self, script: CombatScript) {
         self.scripts.push(script);
         // Sort by priority (highest first)
-        self.scripts.sort_by(|a, b| b.priority.cmp(&a.priority));
+        self.scripts.sort_by_key(|s| std::cmp::Reverse(s.priority));
     }
 
     /// Fleet-wide alert level
     pub fn fleet_alert_level(&self) -> AlertLevel {
-        self.active_alerts.values().copied().max().unwrap_or(AlertLevel::Green)
+        self.active_alerts
+            .values()
+            .copied()
+            .max()
+            .unwrap_or(AlertLevel::Green)
     }
 }
 

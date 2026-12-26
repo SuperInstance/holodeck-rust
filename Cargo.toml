@@ -1,9 +1,11 @@
 [package]
 name = "holodeck-rust"
-version = "0.3.2"
+version = "0.4.0"
 edition = "2021"
 description = "GPU-accelerated simulation environment for Cocapn fleet. Sentiment-aware NPCs, S1-3 tile format, DEADBAND protocol."
 license = "MIT"
+repository = "https://github.com/SuperInstance/holodeck-rust"
+exclude = ["memory/", "AGENT.md", ".github/"]
 
 [lib]
 name = "holodeck_rust"

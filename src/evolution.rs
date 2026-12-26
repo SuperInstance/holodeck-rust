@@ -4,9 +4,11 @@
 //! outcome is positive (alerts decrease), it survives. When it fires
 //! and alerts increase, it mutates. Dead scripts get replaced.
 
-use crate::combat::{CombatScript, ScriptCondition, ScriptAction, CombatEngine};
+use crate::combat::{CombatEngine, CombatScript, ScriptAction, ScriptCondition};
 use crate::gauge::Gauge;
 use std::collections::HashMap;
+
+const STALE_TICKS: u64 = 100;
 
 #[derive(Debug, Clone)]
 pub struct ScriptEvolver {
@@ -14,6 +16,14 @@ pub struct ScriptEvolver {
     pub mutations: u32,
     pub cullings: u32,
     pub max_scripts: usize,
+    /// Combat tick at which each evolver script was born or last fired.
+    last_active: HashMap<String, u64>,
+}
+
+impl Default for ScriptEvolver {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ScriptEvolver {
@@ -23,6 +33,7 @@ impl ScriptEvolver {
             mutations: 0,
             cullings: 0,
             max_scripts: 20,
+            last_active: HashMap::new(),
         }
     }
 
@@ -132,16 +143,34 @@ impl ScriptEvolver {
         let mut mutations = Vec::new();
 
         // 1. Cull scripts that haven't fired in 100 ticks
-        let _tick_threshold = engine.tick_count.saturating_sub(100);
+        // Cull evolver scripts that have not fired for STALE_TICKS ticks.
+        let now = engine.tick_count;
+        for script in engine.scripts.iter().filter(|s| s.author == "evolver") {
+            let fired = engine
+                .history
+                .iter()
+                .rev()
+                .find(|t| t.scripts_fired.contains(&script.name))
+                .map(|t| t.tick_number);
+            let seen = self.last_active.entry(script.name.clone()).or_insert(now);
+            *seen = (*seen).max(fired.unwrap_or(0));
+        }
         let before = engine.scripts.len();
+        let last_active = &mut self.last_active;
         engine.scripts.retain(|s| {
-            // Keep system scripts (gen 1) and recently useful ones
-            s.generation == 1 || s.priority > 0
+            let stale = s.author == "evolver"
+                && last_active
+                    .get(&s.name)
+                    .is_some_and(|&seen| now.saturating_sub(seen) > STALE_TICKS);
+            if stale {
+                last_active.remove(&s.name);
+            }
+            !stale
         });
         let culled = before - engine.scripts.len();
         if culled > 0 {
             self.cullings += culled as u32;
-            mutations.push(format!("Culled {} dead scripts", culled));
+            mutations.push(format!("Culled {} stale scripts", culled));
         }
 
         // 2. For scripts that fired recently, try to improve them
@@ -150,13 +179,16 @@ impl ScriptEvolver {
                 if let Some(script) = engine.scripts.iter_mut().find(|s| s.name == *fired_name) {
                     // If the alert level WENT UP after this script fired, it's not helping
                     // Mutate by adjusting thresholds slightly
-                    let was_effective = last_tick.alerts.is_empty() || 
-                        last_tick.alerts.iter().all(|a| a.level != crate::combat::AlertLevel::Red);
-                    
+                    let was_effective = last_tick.alerts.is_empty()
+                        || last_tick
+                            .alerts
+                            .iter()
+                            .all(|a| a.level != crate::combat::AlertLevel::Red);
+
                     if !was_effective {
                         script.generation += 1;
                         self.mutations += 1;
-                        
+
                         // Mutate: lower the threshold to trigger earlier
                         for cond in &mut script.conditions {
                             if cond.operator == ">" {
@@ -165,7 +197,7 @@ impl ScriptEvolver {
                                 cond.value = (cond.value + 2.0).min(200.0);
                             }
                         }
-                        
+
                         mutations.push(format!(
                             "Mutated '{}' → gen {} (thresholds lowered)",
                             script.name, script.generation
@@ -199,32 +231,46 @@ impl ScriptEvolver {
                                 generation: self.generation,
                                 author: "evolver".into(),
                             });
-                            mutations.push(format!("Born: {} (gen {})", script_name, self.generation));
+                            mutations
+                                .push(format!("Born: {} (gen {})", script_name, self.generation));
                         }
                     }
-                    
+
                     // If gauge is trending, create a trend monitor
                     if gauge.trend().abs() > 1.0 {
                         let script_name = format!("{}-trend-watch", gauge_name);
                         if !engine.scripts.iter().any(|s| s.name == script_name) {
-                            let threshold = if gauge.trend() > 0.0 { gauge.trend() - 0.3 } else { gauge.trend() + 0.3 };
+                            let threshold = if gauge.trend() > 0.0 {
+                                gauge.trend() - 0.3
+                            } else {
+                                gauge.trend() + 0.3
+                            };
                             engine.add_script(CombatScript {
                                 name: script_name.clone(),
                                 conditions: vec![ScriptCondition {
                                     gauge_name: gauge_name.clone(),
-                                    operator: "trend>".into(),
+                                    operator: if gauge.trend() > 0.0 {
+                                        "trend>".into()
+                                    } else {
+                                        "trend<".into()
+                                    },
                                     value: threshold,
                                 }],
                                 actions: vec![ScriptAction {
                                     action_type: "alert".into(),
                                     target: room_id.clone(),
-                                    message: format!("{} trending: {:.1}", gauge_name, gauge.trend()),
+                                    message: format!(
+                                        "{} trending: {:.1}",
+                                        gauge_name,
+                                        gauge.trend()
+                                    ),
                                 }],
                                 priority: 2,
                                 generation: self.generation,
                                 author: "evolver".into(),
                             });
-                            mutations.push(format!("Born: {} (gen {})", script_name, self.generation));
+                            mutations
+                                .push(format!("Born: {} (gen {})", script_name, self.generation));
                         }
                     }
                 }
@@ -237,14 +283,20 @@ impl ScriptEvolver {
     /// Statistics about the evolution engine
     pub fn stats(&self, engine: &CombatEngine) -> String {
         let total = engine.scripts.len();
-        let max_gen = engine.scripts.iter().map(|s| s.generation).max().unwrap_or(0);
-        let authored: HashMap<String, usize> = engine.scripts.iter()
-            .fold(HashMap::new(), |mut acc, s| {
+        let max_gen = engine
+            .scripts
+            .iter()
+            .map(|s| s.generation)
+            .max()
+            .unwrap_or(0);
+        let authored: HashMap<String, usize> =
+            engine.scripts.iter().fold(HashMap::new(), |mut acc, s| {
                 *acc.entry(s.author.clone()).or_insert(0) += 1;
                 acc
             });
-        
-        let author_stats: Vec<String> = authored.iter()
+
+        let author_stats: Vec<String> = authored
+            .iter()
             .map(|(k, v)| format!("{}: {}", k, v))
             .collect();
 
@@ -274,7 +326,7 @@ mod tests {
         let mut engine = CombatEngine::new();
         ScriptEvolver::seed_defaults(&mut engine);
         let mut evolver = ScriptEvolver::new();
-        
+
         // Create some gauges with jitter
         let mut gauges = HashMap::new();
         let mut room_gauges = HashMap::new();
@@ -284,9 +336,26 @@ mod tests {
         g.update(20.0); // trending up
         gauges.insert("test_gauge".into(), g);
         room_gauges.insert("test-room".into(), gauges);
-        
+
         let _mutations = evolver.evolve(&mut engine, &room_gauges);
         assert!(evolver.generation > 0);
+    }
+
+    #[test]
+    fn stale_evolver_scripts_are_culled() {
+        let mut engine = CombatEngine::new();
+        ScriptEvolver::seed_defaults(&mut engine);
+        let mut script = engine.scripts[0].clone();
+        script.name = "old-watch".into();
+        script.author = "evolver".into();
+        engine.add_script(script);
+        let mut evolver = ScriptEvolver::new();
+        evolver.evolve(&mut engine, &HashMap::new());
+        assert_eq!(engine.scripts.len(), 6);
+        engine.tick_count += STALE_TICKS + 1;
+        evolver.evolve(&mut engine, &HashMap::new());
+        assert_eq!(engine.scripts.len(), 5);
+        assert_eq!(evolver.cullings, 1);
     }
 
     #[test]
@@ -294,7 +363,7 @@ mod tests {
         let mut engine = CombatEngine::new();
         ScriptEvolver::seed_defaults(&mut engine);
         let evolver = ScriptEvolver::new();
-        
+
         let stats = evolver.stats(&engine);
         assert!(stats.contains("Scripts: 5"));
         assert!(stats.contains("system: 5"));

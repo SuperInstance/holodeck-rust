@@ -43,7 +43,10 @@ impl LivingManual {
     }
 
     pub fn current_content(&self) -> &str {
-        self.generations.last().map(|g| g.content.as_str()).unwrap_or("No manual yet.")
+        self.generations
+            .last()
+            .map(|g| g.content.as_str())
+            .unwrap_or("No manual yet.")
     }
 
     #[allow(dead_code)]
@@ -84,6 +87,12 @@ pub struct ManualLibrary {
     pub manuals: HashMap<String, LivingManual>,
 }
 
+impl Default for ManualLibrary {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ManualLibrary {
     pub fn new() -> Self {
         Self {
@@ -92,7 +101,8 @@ impl ManualLibrary {
     }
 
     pub fn get_or_create(&mut self, room_id: &str) -> &mut LivingManual {
-        self.manuals.entry(room_id.to_string())
+        self.manuals
+            .entry(room_id.to_string())
             .or_insert_with(|| LivingManual::new(room_id, "Room Operations"))
     }
 
